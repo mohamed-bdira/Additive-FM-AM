@@ -2,6 +2,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "DSP/Core/RenderContext.h"
 #include "DSP/FX/MasterFxChain.h"
+#include "DSP/Modulation/Arpeggiator.h"
 #include "DSP/Voice/VoiceManager.h"
 #include "UI/VisualizationFifo.h"
 
@@ -15,7 +16,7 @@ namespace cortexia
 
         void prepare (double sampleRate, int maxBlockSize);
         void reset() noexcept;
-        void process (juce::AudioBuffer<float>&, const juce::MidiBuffer&, double bpm) noexcept;
+        void process (juce::AudioBuffer<float>&, const juce::MidiBuffer&, double bpm, std::optional<double> ppq) noexcept;   // ppq: only while the host plays
         void panic() noexcept { panicRequested.store (true); }
 
         // Partials above 16 use the iFFT and cost one hop of latency; without them there is none.
@@ -23,7 +24,9 @@ namespace cortexia
         int getLatencySamples() const noexcept { return needsCompensation() ? kIfftHopSize : 0; }
 
         // Audio thread only: a message that does not come from the host (on-screen or typing keyboard).
-        void handleMidiNow (const std::uint8_t* data, int size) noexcept { voices.handleMidi (data, size, ctx); }
+        void handleMidiNow (const std::uint8_t* data, int size) noexcept { handleMidi (data, size); }
+
+        int getArpStep() const noexcept { return arpStep.load (std::memory_order_relaxed); }    // -1 = not running
 
         void setCpuLoad (float percent) noexcept { cpuLoad = percent; }
         VisualizationFifo visuals;
@@ -32,6 +35,9 @@ namespace cortexia
 
     private:
         void updateParameters() noexcept;
+        void updateArpeggiator (std::optional<double> ppq) noexcept;
+        void handleMidi (const std::uint8_t* data, int size) noexcept;
+        void playNote (int channel, int note, int velocity) noexcept;
         void advanceSmoothing (int numSamples) noexcept;
         void captureVisuals (const float* left, const float* right, int numSamples) noexcept;
         void renderChunk (float* left, float* right, int numSamples) noexcept;
@@ -40,6 +46,8 @@ namespace cortexia
         SynthState& state;
         RenderContext ctx;
         VoiceManager voices;
+        Arpeggiator arp;
+        std::atomic<int> arpStep { -1 };
         MasterFxChain fx;
         ModSourceValues masterSources {};
         ParamValues masterParams {};

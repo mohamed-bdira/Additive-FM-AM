@@ -22,6 +22,9 @@ namespace cortexia
         std::array<std::atomic<float>, kMaxPartials> morphAmps;
         // Gain over 20 Hz..20 kHz (log), 0..2, 1 = unchanged
         std::array<std::atomic<float>, kSpectralCurveSize> spectralCurve;
+        // Arpeggiator pattern: level 0..1 (0 = rest) and semitones -12..12 for each step
+        std::array<std::atomic<float>, kArpSteps> arpLevels;
+        std::array<std::atomic<int>, kArpSteps> arpTransposes;
         ModulationMatrix matrix;
         std::array<MsegTable, kNumMsegs> msegTables;
 
@@ -49,6 +52,8 @@ namespace cortexia
         void setPartial (int index, float amp) noexcept;
         void setMorphPartial (int index, float amp) noexcept;
         void setCurvePoint (int index, float gain) noexcept;
+        void setArpLevel (int step, float level) noexcept;
+        void setArpTranspose (int step, int semitones) noexcept;
         void resetToDefaults();
 
         // Cheap copies for undo and A/B compare: the wavetable is shared, not duplicated.
@@ -56,6 +61,8 @@ namespace cortexia
         {
             std::array<float, kMaxPartials> partials, morph;
             std::array<float, kSpectralCurveSize> curve;
+            std::array<float, kArpSteps> arpLevels;
+            std::array<int, kArpSteps> arpTransposes;
             std::array<ModSlot, kMaxModSlots> mods;
             std::array<MsegShape, kNumMsegs> msegs;
             std::array<juce::String, kNumMacros> macroNames;

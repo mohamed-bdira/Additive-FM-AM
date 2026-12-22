@@ -9,6 +9,8 @@ namespace cortexia::factory
     struct Setting { int param; float value; };
     struct Mod { ModSource source; int dest; float depth; bool bipolar = false; };
 
+    struct Step { float level; int transpose = 0; };
+
     // One labelled knob. All macros sit at zero in a fresh preset and move the sound away from there.
     struct Macro
     {
@@ -29,6 +31,7 @@ namespace cortexia::factory
         std::vector<Macro> macros;
         MsegShape (*lfo1) () = nullptr;
         float (*morph) (int k) = nullptr;       // what Engine A morphs to; nullptr = square
+        std::vector<Step> steps {};              // arpeggiator pattern; the rest stay full and untransposed
     };
 
     const std::vector<Preset>& getPresets();

@@ -56,6 +56,15 @@ namespace cortexia::params
         CTX_BOOL   (mpe_enable, "MPE", 0) \
         CTX_FLOAT  (voice_pan, "Pan", -1.0f, 1.0f, 0.0f, "") \
         \
+        CTX_BOOL   (arp_enable, "Arpeggiator On", 0) \
+        CTX_CHOICE (arp_mode, "Arp Mode", 5, 0, "Up|Down|Up and down|As played|Random|Chord") \
+        CTX_CHOICE (arp_rate, "Arp Rate", 9, 2, "1/4|1/8|1/16|1/32|1/4T|1/8T|1/16T|1/4D|1/8D|1/16D") \
+        CTX_INT    (arp_octaves, "Arp Octaves", 1, 4, 1) \
+        CTX_FLOAT  (arp_gate, "Arp Gate", 0.05f, 1.0f, 0.5f, "") \
+        CTX_FLOAT  (arp_swing, "Arp Swing", 0.0f, 1.0f, 0.0f, "") \
+        CTX_INT    (arp_steps, "Arp Steps", 1, 16, 16) \
+        CTX_BOOL   (arp_hold, "Arp Hold", 0) \
+        \
         CTX_BOOL   (engA_enable, "Additive On", 1) \
         CTX_FLOAT  (engA_level, "Additive Level", 0.0f, 1.0f, 0.8f, "") \
         CTX_INT    (engA_octave, "Additive Octave", -3, 3, 0) \
@@ -185,7 +194,7 @@ namespace cortexia::params
     inline constexpr bool isModulatable (int index) noexcept
     {
         if (index == polyphony || index == bend_range || index == engA_unison_v || index == engB_unison_v
-            || (index >= macro_1 && index <= macro_8))
+            || (index >= arp_enable && index <= arp_hold) || (index >= macro_1 && index <= macro_8))
             return false;
         return def (index).kind == Kind::Float || def (index).kind == Kind::Int;
     }
@@ -201,6 +210,8 @@ namespace cortexia::params
     // Length in quarter notes for each CTX_SYNC_LIST entry (0 = free running).
     inline constexpr std::array<float, 17> kSyncBeats { 0.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f,
         0.125f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f, 1.5f, 0.75f, 0.375f };
+
+    inline constexpr std::array<float, 10> kArpBeats { 1.0f, 0.5f, 0.25f, 0.125f, 2.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f, 1.5f, 0.75f, 0.375f };
 
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     juce::String formatValue (int index, float value);

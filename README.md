@@ -11,8 +11,8 @@ Two engines play every note together and can modulate each other at audio rate:
   RM and hard sync, eight-voice unison and 1x/2x/4x oversampling.
 
 After the engines: a zero-delay-feedback filter, a 16-band resonator that follows the chord you
-play, a 32-slot modulation matrix with three envelopes, four drawable LFOs and eight macros, and a master rack
-with distortion, OTT, chorus, spectral-blur delay, reverb and limiter. 84 factory presets are included, in a
+play, a 32-slot modulation matrix with three envelopes, four drawable LFOs and eight macros, an arpeggiator with a 16-step pattern that follows the host's beat, and a master rack
+with distortion, OTT, chorus, spectral-blur delay, reverb and limiter. 90 factory presets are included, in a
 browser with search, tags and favourites, each with four named macros. 
 Randomize makes new patches while keeping the sections you lock. Every edit can be undone, and A/B compare keeps two versions of a patch side by side.
 
@@ -48,7 +48,7 @@ plugin folder. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD 
 ## Tests
 
 `CortexiaTests` runs everything. Name one or more categories to run only those: `state`, `voice`,
-`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `analysis`, `realtime`. The UI tests need a
+`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `arp`, `analysis`, `realtime`. The UI tests need a
 display, or `xvfb-run` on Linux.
 
 `CortexiaTests bench` measures CPU load per audio block.

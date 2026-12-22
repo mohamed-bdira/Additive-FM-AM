@@ -193,9 +193,8 @@ namespace cortexia
                 }
     }
 
-    void VoiceManager::updateResonatorTuning (RenderContext& ctx) const noexcept
+    void VoiceManager::updateResonatorTuning (RenderContext& ctx, std::array<bool, 128> notes) const noexcept
     {
-        std::array<bool, 128> notes {};
         for (const auto& v : voices)
             if (v.isActive() && (v.keyDown || v.heldBySustain))
                 notes[static_cast<size_t> (v.getNote())] = true;

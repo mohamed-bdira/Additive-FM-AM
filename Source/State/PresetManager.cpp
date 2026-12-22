@@ -28,6 +28,7 @@ namespace cortexia
             const auto at = [&v] (int i) { return v[static_cast<size_t> (i)]; };
             const bool lowpass = on (flt1_enable) && at (flt1_type) < 1.5f;
             juce::StringArray t;
+            if (on (arp_enable))                                                         t.add ("arp");
             if (at (polyphony) < 1.5f)                                                   t.add ("mono");
             if (lowpass && at (flt1_cutoff) < 1000.0f)                                   t.add ("dark");
             if (! lowpass || at (flt1_cutoff) > 8000.0f)                                 t.add ("bright");

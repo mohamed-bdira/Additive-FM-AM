@@ -27,6 +27,7 @@ namespace cortexia
     void SynthEngine::reset() noexcept
     {
         voices.reset();
+        arp.reset();
         fx.reset();
         masterSources.fill (0.0f);
         ctx.channels.fill ({});
@@ -40,6 +41,61 @@ namespace cortexia
         state.matrix.collectActive (ctx.mods);
         ctx.compensated = needsCompensation();
         ctx.mpe = raw[params::mpe_enable] >= 0.5f;
+    }
+
+    void SynthEngine::playNote (int channel, int note, int velocity) noexcept
+    {
+        const std::uint8_t bytes[] { static_cast<std::uint8_t> ((velocity > 0 ? 0x90 : 0x80) | (channel - 1)), static_cast<std::uint8_t> (note), static_cast<std::uint8_t> (velocity) };
+        voices.handleMidi (bytes, 3, ctx);
+    }
+
+    void SynthEngine::handleMidi (const std::uint8_t* d, int size) noexcept
+    {
+        if (size >= 3)
+        {
+            const int type = d[0] & 0xf0, channel = (d[0] & 0x0f) + 1, d1 = d[1] & 0x7f, d2 = d[2] & 0x7f;
+            const bool pedal = type == 0xb0 && d1 == 64;
+            if (type == 0x90 && d2 > 0)                 arp.keyDown (channel, d1, d2);
+            else if (type == 0x90 || type == 0x80)      arp.keyUp (channel, d1);
+            else if (pedal)                             arp.setPedal (d2 >= 64);
+            else if (type == 0xb0 && (d1 == 120 || d1 == 123)) arp.clearKeys();
+            // Keys feed the pattern instead of the voices, and the pedal keeps it going.
+            if (arp.isOn() && (type == 0x90 || type == 0x80 || pedal))
+                return;
+        }
+        voices.handleMidi (d, size, ctx);
+    }
+
+    void SynthEngine::updateArpeggiator (std::optional<double> ppq) noexcept
+    {
+        Arpeggiator::Settings s;
+        s.on = raw[params::arp_enable] >= 0.5f;
+        s.hold = raw[params::arp_hold] >= 0.5f;
+        s.mode = static_cast<int> (raw[params::arp_mode] + 0.5f);
+        s.octaves = static_cast<int> (raw[params::arp_octaves] + 0.5f);
+        s.steps = static_cast<int> (raw[params::arp_steps] + 0.5f);
+        s.beatsPerStep = static_cast<double> (params::kArpBeats[static_cast<size_t> (raw[params::arp_rate] + 0.5f)]);
+        s.gate = raw[params::arp_gate];
+        s.swing = raw[params::arp_swing];
+        for (size_t i = 0; i < kArpSteps; ++i)
+        {
+            s.level[i] = state.arpLevels[i].load (std::memory_order_relaxed);
+            s.transpose[i] = state.arpTransposes[i].load (std::memory_order_relaxed);
+        }
+
+        // Switching over mid-chord: whoever was playing lets go.
+        if (s.on != arp.isOn())
+        {
+            if (s.on)
+            {
+                for (int c = 1; c <= 16; ++c)
+                    ctx.channels[static_cast<size_t> (c)].sustain = false;
+                voices.allNotesOff (false);
+            }
+            else
+                arp.releaseAll ([this] (int channel, int note, int velocity) { playNote (channel, note, velocity); });
+        }
+        arp.beginBlock (s, 60.0 / ctx.bpm * ctx.sampleRate, ppq);
     }
 
     void SynthEngine::advanceSmoothing (int numSamples) noexcept
@@ -59,7 +115,12 @@ namespace cortexia
         }
 
         if (ctx.param (params::flt2_enable) >= 0.5f)
-            voices.updateResonatorTuning (ctx);
+        {
+            std::array<bool, 128> keys {};
+            if (arp.isOn())
+                arp.forEachKey ([&keys] (int note) { keys[static_cast<size_t> (note)] = true; });
+            voices.updateResonatorTuning (ctx, keys);
+        }
         voices.render (left, right, numSamples, ctx);
 
         // The master bus is shared, so its modulation follows the most recent note. Macros are
@@ -124,13 +185,18 @@ namespace cortexia
         visuals.push (snapshot);
     }
 
-    void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, double bpm) noexcept
+    void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, double bpm, std::optional<double> ppq) noexcept
     {
         buffer.clear();
         ctx.bpm = bpm;
         updateParameters();
         if (panicRequested.exchange (false))
+        {
+            arp.reset();
             voices.allNotesOff (true);
+        }
+        updateArpeggiator (ppq);
+        const auto play = [this] (int channel, int note, int velocity) { playNote (channel, note, velocity); };
 
         float* left = buffer.getWritePointer (0);
         float* right = buffer.getWritePointer (1);
@@ -141,18 +207,21 @@ namespace cortexia
         while (pos < total)
         {
             for (; event != midi.cend() && (*event).samplePosition <= pos; ++event)
-                voices.handleMidi ((*event).data, (*event).numBytes, ctx);
+                handleMidi ((*event).data, (*event).numBytes);
+            arp.tick (play);
 
-            int n = std::min (kSubBlockSize, total - pos);
+            int n = arp.samplesToNext (std::min (kSubBlockSize, total - pos));
             if (event != midi.cend())
                 n = std::min (n, (*event).samplePosition - pos);
 
             renderChunk (left + pos, right + pos, n);
+            arp.advance (n);
             pos += n;
         }
 
         // Events stamped at or past the end of the block still count.
         for (; event != midi.cend(); ++event)
-            voices.handleMidi ((*event).data, (*event).numBytes, ctx);
+            handleMidi ((*event).data, (*event).numBytes);
+        arpStep.store (arp.getCurrentStep(), std::memory_order_relaxed);
     }
 }
