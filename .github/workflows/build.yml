@@ -1,0 +1,159 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04, cmake: "" }
+          - { name: macOS, os: macos-15, cmake: "-DCMAKE_OSX_ARCHITECTURES='arm64;x86_64'" }
+          - { name: Windows, os: windows-2022, cmake: "-A x64" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev libfreetype-dev \
+            libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCORTEXIA_COPY_PLUGIN=OFF ${{ matrix.cmake }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Test
+        run: |
+          tests=$(find build/Tests -type f \( -name CortexiaTests -o -name CortexiaTests.exe \) | head -1)
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$tests"; else "$tests"; fi
+
+      - name: Validate the VST3 with pluginval
+        run: |
+          curl -fsSLo pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_$RUNNER_OS.zip"
+          7z x -y pluginval.zip -opluginval > /dev/null || unzip -oq pluginval.zip -d pluginval
+          case "$RUNNER_OS" in
+            Linux)   chmod +x pluginval/pluginval; run="xvfb-run -a pluginval/pluginval" ;;
+            macOS)   chmod +x pluginval/pluginval.app/Contents/MacOS/pluginval; run=pluginval/pluginval.app/Contents/MacOS/pluginval ;;
+            Windows) run=pluginval/pluginval.exe ;;
+          esac
+          plugin=$(find build/Cortexia_artefacts -type d -name Cortexia.vst3 | head -1)
+          $run --strictness-level 10 --timeout-ms 300000 --validate-in-process --verbose --validate "$PWD/$plugin"
+
+      - name: Validate the Audio Unit
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/Cortexia_artefacts/Release/AU/Cortexia.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Crx1 Crtx
+
+      # Signing runs only when the repository has the certificates as secrets (see README).
+      - name: Import Apple certificates
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        env:
+          CERTIFICATES: ${{ secrets.APPLE_CERTIFICATES_P12 }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+        run: |
+          [ -n "$CERTIFICATES" ] || { echo "No certificates configured: the installer will be unsigned"; exit 0; }
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          base64 --decode <<< "$CERTIFICATES" > "$RUNNER_TEMP/certificates.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificates.p12" -P "$PASSWORD" -k "$keychain" -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificates.p12"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        env:
+          APP_IDENTITY: ${{ secrets.APPLE_APP_IDENTITY }}
+          INSTALLER_IDENTITY: ${{ secrets.APPLE_INSTALLER_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: packaging/macos/package.sh build
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(Cortexia VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $artefacts = 'build/Cortexia_artefacts/Release'
+          $signtool = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/signtool.exe' | Sort-Object FullName | Select-Object -Last 1
+          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          function Sign($files) {
+            if (-not $env:CERTIFICATE) { return }
+            & $signtool.FullName sign /f $pfx /p $env:PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $files
+            if ($LASTEXITCODE) { throw 'Signing failed' }
+          }
+          if ($env:CERTIFICATE) { [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE)) }
+          else { Write-Host 'No certificate configured: the installer will be unsigned' }
+
+          Sign @("$artefacts/VST3/Cortexia.vst3/Contents/x86_64-win/Cortexia.vst3", "$artefacts/Standalone/Cortexia.exe")
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          } else { $iscc = 'iscc' }
+          & $iscc "/DAppVersion=$version" packaging\windows\Cortexia.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+          Sign @("dist/Cortexia-$version-Windows.exe")
+          if (Test-Path $pfx) { Remove-Item $pfx }
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: packaging/linux/package.sh build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cortexia-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "Cortexia $GITHUB_REF_NAME"

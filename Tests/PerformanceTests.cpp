@@ -1,0 +1,189 @@
+#include <cstdlib>
+#include <thread>
+#include "TestHelpers.h"
+
+using namespace testing;
+
+// Counts heap calls on a thread while armed, by standing in front of glibc's allocator. That
+// catches operator new, juce::HeapBlock and anything else that ends in malloc or free.
+static thread_local bool allocationTrap = false;
+static thread_local int allocationsSeen = 0;
+
+#if defined (__GLIBC__) && ! defined (__SANITIZE_ADDRESS__) && ! defined (__SANITIZE_THREAD__)
+ #define CORTEXIA_TRAP_ALLOCATIONS 1
+extern "C"
+{
+    void* __libc_malloc (size_t);
+    void* __libc_calloc (size_t, size_t);
+    void* __libc_realloc (void*, size_t);
+    void* __libc_memalign (size_t, size_t);
+    void __libc_free (void*);
+
+    static void count() { if (allocationTrap) ++allocationsSeen; }
+    void* malloc (size_t n)                  { count(); return __libc_malloc (n); }
+    void* calloc (size_t n, size_t size)     { count(); return __libc_calloc (n, size); }
+    void* realloc (void* p, size_t n)        { count(); return __libc_realloc (p, n); }
+    void* aligned_alloc (size_t a, size_t n) { count(); return __libc_memalign (a, n); }
+    void free (void* p)                      { count(); __libc_free (p); }
+}
+#endif
+
+static void everythingOn (CortexiaAudioProcessor& p)
+{
+    for (int id : { params::flt2_enable, params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable })
+        setParam (p, id, 1.0f);
+    setParam (p, params::polyphony, 16.0f);
+    setParam (p, params::engA_partials, 512.0f);
+    setParam (p, params::engB_warp_amt, 0.3f);
+    setParam (p, params::engA_blur, 0.3f);
+    setParam (p, params::engA_prism, 0.2f);
+    setParam (p, params::mix_mode, 1.0f);
+    for (int i = 0; i < kMaxModSlots; ++i)
+        p.state.matrix.setSlot (i, { static_cast<ModSource> (1 + i % 18), i % 2 == 0,
+                                     static_cast<std::int16_t> (i % 2 == 0 ? params::flt1_cutoff : params::engB_wt_pos), 0.05f });
+}
+
+struct RealtimeTests final : juce::UnitTest
+{
+    RealtimeTests() : UnitTest ("Real-time safety", "realtime") {}
+
+    void runTest() override
+    {
+        beginTest ("processBlock never touches the heap");
+        {
+           #if CORTEXIA_TRAP_ALLOCATIONS
+            CortexiaAudioProcessor p;
+            everythingOn (p);
+            p.setPlayConfigDetails (0, 2, 48000.0, 256);
+            p.prepareToPlay (48000.0, 256);
+            juce::AudioBuffer<float> buffer (2, 256);
+
+            // The trap itself has to work for the result to mean anything.
+            allocationsSeen = 0;
+            allocationTrap = true;
+            { juce::HeapBlock<char> a (100); std::vector<double> b (100); juce::ignoreUnused (a, b); }
+            allocationTrap = false;
+            expectGreaterOrEqual (allocationsSeen, 3);
+
+            allocationsSeen = 0;
+            for (int b = 0; b < 800; ++b)
+            {
+                // Everything the message thread might do between blocks
+                juce::MidiBuffer midi;
+                if (b % 5 == 0)  midi.addEvent (juce::MidiMessage::noteOn (1, 30 + b % 60, 0.8f), b % 256);
+                if (b % 5 == 3)  midi.addEvent (juce::MidiMessage::noteOff (1, 30 + (b - 3) % 60), 5);
+                if (b % 7 == 0)  midi.addEvent (juce::MidiMessage::pitchWheel (1, b * 20 % 16383), 10);
+                if (b == 100)    p.state.loadFactoryWavetable (3);
+                if (b == 200)    setParam (p, params::oversampling, 2.0f);
+                if (b == 300)    setParam (p, params::engA_partials, 16.0f);
+                if (b == 400)    setParam (p, params::engA_partials, 300.0f);
+                if (b == 500)    p.panic();
+                if (b == 600)    p.playFromUi (juce::MidiMessage::noteOn (1, 60, 1.0f));
+
+                allocationTrap = true;
+                p.processBlock (buffer, midi);
+                allocationTrap = false;
+                expect (allFinite (buffer));
+            }
+            expectEquals (allocationsSeen, 0);
+           #else
+            logMessage ("  skipped: the allocator is not replaced in this build");
+           #endif
+        }
+
+        beginTest ("Editing from another thread while audio runs");
+        {
+            CortexiaAudioProcessor p;
+            everythingOn (p);
+            std::atomic<bool> stop { false };
+            std::thread editor ([&]
+            {
+                juce::Random r (3);
+                int n = 0;
+                while (! stop)
+                {
+                    p.state.loadFactoryWavetable (n++ % 10);
+                    p.state.setMseg (r.nextInt (4), MsegShape::pluck());
+                    for (int k = 0; k < 512; ++k) p.state.setPartial (k, r.nextFloat());
+                    p.state.matrix.setSlot (r.nextInt (32), { ModSource::Lfo1, true, params::flt1_cutoff, r.nextFloat() });
+                    p.state.wavetable.collectGarbage();
+                }
+            });
+            const auto out = render (p, 96000, { on (0, 40), on (0, 52), on (10, 59), off (50000, 40) });
+            stop = true;
+            editor.join();
+            expect (allFinite (out));
+        }
+    }
+};
+
+static RealtimeTests realtimeTests;
+
+// Not part of the default run: timings depend on the machine. CortexiaTests bench
+struct Benchmark final : juce::UnitTest
+{
+    Benchmark() : UnitTest ("CPU load", "bench") {}
+
+    void measure (const juce::String& title, int voices, const std::function<void (CortexiaAudioProcessor&)>& setup)
+    {
+        CortexiaAudioProcessor p;
+        makeNeutral (p);
+        setParam (p, params::polyphony, 16.0f);
+        setup (p);
+        p.setPlayConfigDetails (0, 2, 48000.0, 256);
+        p.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> buffer (2, 256);
+        juce::MidiBuffer midi, none;
+        for (int v = 0; v < voices; ++v)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 36 + v * 3, 0.8f), 0);
+        p.processBlock (buffer, midi);
+
+        std::vector<double> times;
+        for (int b = 0; b < 1500; ++b)
+        {
+            const auto t0 = juce::Time::getHighResolutionTicks();
+            p.processBlock (buffer, none);
+            times.push_back (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0));
+        }
+        std::sort (times.begin(), times.end());
+        const double block = 256.0 / 48000.0;
+        logMessage ("  " + title.paddedRight (' ', 46) + "median " + juce::String (100.0 * times[times.size() / 2] / block, 2).paddedLeft (' ', 6)
+                    + "%   99th percentile " + juce::String (100.0 * times[times.size() * 99 / 100] / block, 2).paddedLeft (' ', 6) + "%");
+        expect (times[times.size() / 2] < block);
+    }
+
+    void runTest() override
+    {
+        beginTest ("Share of one core at 48 kHz, 256-sample blocks");
+        const auto off = [] (CortexiaAudioProcessor& p) { setParam (p, params::engA_enable, 0.0f); };
+        const auto wavetable = [off] (CortexiaAudioProcessor& p)
+        {
+            setParam (p, params::engB_enable, 1.0f);
+            setParam (p, params::engB_warp_amt, 0.3f);
+            setParam (p, params::engB_wt_pos, 0.4f);
+        };
+        measure ("Overhead, no engines, 8 voices", 8, off);
+        measure ("Additive low, 16 partials, 8 voices", 8, [] (auto& p) { setParam (p, params::engA_partials, 16.0f); });
+        measure ("Additive, 512 partials, 8 voices", 8, [] (auto& p) { setParam (p, params::engA_partials, 512.0f); });
+        measure ("Wavetable + 2x PM (with modulator), 8 voices", 8, [wavetable] (auto& p) { wavetable (p); setParam (p, params::engA_partials, 16.0f); });
+        measure ("Both filters, no engines, 8 voices", 8, [off] (auto& p) { off (p); setParam (p, params::flt1_enable, 1.0f); setParam (p, params::flt2_enable, 1.0f); });
+        measure ("Master FX rack, 1 voice", 1, [off] (auto& p)
+        {
+            off (p);
+            for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::limiter_enable })
+                setParam (p, id, 1.0f);
+        });
+        const auto full = [] (CortexiaAudioProcessor& p) { everythingOn (p); setParam (p, params::engB_enable, 1.0f); setParam (p, params::flt1_enable, 1.0f); };
+        measure ("Everything, 8 voices", 8, full);
+        measure ("Everything, 16 voices", 16, full);
+        measure ("Everything, 16 voices, 8+16 unison, 4x", 16, [full] (auto& p)
+        {
+            full (p);
+            setParam (p, params::engA_unison_v, 8.0f);
+            setParam (p, params::engB_unison_v, 16.0f);
+            setParam (p, params::oversampling, 2.0f);
+        });
+    }
+};
+
+static Benchmark benchmark;

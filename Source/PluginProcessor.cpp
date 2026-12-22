@@ -4,8 +4,7 @@
 CortexiaAudioProcessor::CortexiaAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "Parameters", cortexia::params::createLayout()),
-      presets (apvts, state),
-      engine (rawParams, state)
+      presets (apvts, state)
 {
     rawParams.attach (apvts);
     startTimerHz (10);

@@ -21,6 +21,7 @@ namespace cortexia
         int getNumFactoryPresets() const noexcept;
         void refreshUserPresets();
         bool loadPreset (int index);
+        bool loadPresetFile (const juce::File&);
         void loadNext (int delta);
 
         juce::String getCurrentName() const;
