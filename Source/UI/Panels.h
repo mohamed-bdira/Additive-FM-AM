@@ -50,6 +50,21 @@ namespace cortexia::ui
         const bool back;
     };
 
+    // Pops up from the header: how far to go, what to keep, and the button itself, which stays
+    // under the mouse so you can keep pressing it.
+    class RandomizePanel final : public juce::Component
+    {
+    public:
+        explicit RandomizePanel (CortexiaAudioProcessor&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+    private:
+        CortexiaAudioProcessor& processor;
+        juce::TextButton go { "Randomize" };
+        juce::Slider amount;
+        juce::OwnedArray<juce::ToggleButton> keep;
+    };
+
     class HeaderPanel final : public Panel, private juce::Timer
     {
     public:
@@ -62,7 +77,7 @@ namespace cortexia::ui
     private:
         void timerCallback() override;
         void showSaveDialog();
-        juce::TextButton previous { "<" }, next { ">" }, name, save { "Save" }, panic { "Panic" };
+        juce::TextButton previous { "<" }, next { ">" }, name, save { "Save" }, random { "Random" }, panic { "Panic" };
         ArrowButton undo { "Undo", true }, redo { "Redo", false };
         juce::TextButton slotA { "A" }, slotB { "B" }, copy;
         ParamChoice quality, polyphony;

@@ -57,6 +57,14 @@ struct UiTests final : juce::UnitTest
             editor->getBrowser().open();
             snapshot (*editor, "browser");
             editor->getBrowser().close();
+            {
+                ui::CortexiaLookAndFeel look;
+                p.randomizer.locked[1] = p.randomizer.locked[3] = true;
+                ui::RandomizePanel panel (p);
+                panel.setLookAndFeel (&look);
+                snapshot (panel, "randomize");
+                panel.setLookAndFeel (nullptr);
+            }
             editor->setSize (960, 600);
             snapshot (*editor, "small");
         }

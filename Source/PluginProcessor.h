@@ -4,6 +4,7 @@
 #include "State/ParameterIDs.h"
 #include "State/PatchHistory.h"
 #include "State/PresetManager.h"
+#include "State/Randomizer.h"
 #include "State/SynthState.h"
 
 class CortexiaAudioProcessor final : public juce::AudioProcessor,
@@ -42,6 +43,7 @@ public:
     cortexia::SynthState state;
     cortexia::PresetManager presets;
     cortexia::PatchHistory history;
+    cortexia::Randomizer randomizer;    // its locks belong to the plugin, not to the patch
 
     // Message thread. Plays a note from the typing keyboard; dropped if the queue is full.
     void playFromUi (const juce::MidiMessage&) noexcept;
