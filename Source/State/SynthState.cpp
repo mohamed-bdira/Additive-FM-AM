@@ -89,7 +89,7 @@ namespace cortexia
 
         auto table = std::make_shared<const MipmapWavetable> (frames.data(), static_cast<int> (count));
         const juce::ScopedLock sl (editLock);
-        wavetableSource = { name, std::move (frames) };
+        wavetableSource = { name, std::make_shared<const std::vector<float>> (std::move (frames)) };
         wavetable.set (std::move (table));
         ++revision;
     }
@@ -152,7 +152,7 @@ namespace cortexia
     std::vector<float> SynthState::getWavetableFrames() const
     {
         const juce::ScopedLock sl (editLock);
-        return wavetableSource.frames;
+        return *wavetableSource.frames;
     }
 
     void SynthState::resetToDefaults()
@@ -170,6 +170,63 @@ namespace cortexia
         setMseg (2, MsegShape::sawDown());
         setMseg (3, MsegShape::square());
         ++revision;
+    }
+
+    SynthState::Snapshot SynthState::capture() const
+    {
+        Snapshot s;
+        for (size_t i = 0; i < s.partials.size(); ++i)
+            s.partials[i] = partialAmps[i].load (std::memory_order_relaxed);
+        for (size_t i = 0; i < s.curve.size(); ++i)
+            s.curve[i] = spectralCurve[i].load (std::memory_order_relaxed);
+        for (int i = 0; i < kMaxModSlots; ++i)
+            s.mods[static_cast<size_t> (i)] = matrix.getSlot (i);
+        const juce::ScopedLock sl (editLock);
+        s.msegs = msegs;
+        s.macroNames = macroNames;
+        s.source = wavetableSource;
+        s.table = wavetable.get();
+        return s;
+    }
+
+    void SynthState::apply (const Snapshot& from, const Snapshot& to)
+    {
+        for (size_t i = 0; i < to.partials.size(); ++i)
+            if (! juce::exactlyEqual (from.partials[i], to.partials[i]))
+                setPartial (static_cast<int> (i), to.partials[i]);
+        for (size_t i = 0; i < to.curve.size(); ++i)
+            if (! juce::exactlyEqual (from.curve[i], to.curve[i]))
+                setCurvePoint (static_cast<int> (i), to.curve[i]);
+        for (size_t i = 0; i < to.mods.size(); ++i)
+            if (! (from.mods[i] == to.mods[i]))
+                matrix.setSlot (static_cast<int> (i), to.mods[i]);
+        for (size_t i = 0; i < to.msegs.size(); ++i)
+            if (! (from.msegs[i].nodes == to.msegs[i].nodes))
+                setMseg (static_cast<int> (i), to.msegs[i]);
+        for (size_t i = 0; i < to.macroNames.size(); ++i)
+            if (from.macroNames[i] != to.macroNames[i])
+                setMacroName (static_cast<int> (i), to.macroNames[i]);
+        if (from.table != to.table)
+        {
+            const juce::ScopedLock sl (editLock);
+            wavetableSource = to.source;
+            wavetable.set (to.table);
+        }
+        ++revision;
+    }
+
+    juce::String SynthState::describeChange (const Snapshot& a, const Snapshot& b)
+    {
+        juce::StringArray parts;
+        if (a.partials != b.partials)                 parts.add ("Partials");
+        if (a.curve != b.curve)                       parts.add ("Filter curve");
+        if (! (a.mods == b.mods))                     parts.add ("Modulation");
+        for (size_t i = 0; i < a.msegs.size(); ++i)
+            if (! (a.msegs[i].nodes == b.msegs[i].nodes))
+                parts.add ("LFO " + juce::String (i + 1) + " shape");
+        if (a.macroNames != b.macroNames)             parts.add ("Macro name");
+        if (a.table != b.table)                       parts.add ("Wavetable");
+        return parts.joinIntoString (", ");
     }
 
     std::unique_ptr<juce::XmlElement> SynthState::createXml() const
@@ -199,7 +256,7 @@ namespace cortexia
                 juce::MemoryOutputStream packed;
                 {
                     juce::GZIPCompressorOutputStream zip (packed, 6);
-                    for (float v : wavetableSource.frames)
+                    for (float v : *wavetableSource.frames)
                         zip.writeShort (static_cast<short> (juce::roundToInt (std::clamp (v, -1.0f, 1.0f) * 32767.0f)));
                 }
                 e->addTextElement (juce::Base64::toBase64 (packed.getData(), packed.getDataSize()));

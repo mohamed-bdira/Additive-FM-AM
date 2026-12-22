@@ -198,7 +198,11 @@ namespace cortexia::ui
                     return;
                 if (r == 1)
                 {
-                    safe->slider.setValue (safe->slider.getDoubleClickReturnValue(), juce::sendNotificationSync);
+                    // A gesture of its own, so hosts and the undo history see it as an edit
+                    auto* param = safe->processor.apvts.getParameter (params::def (safe->index).id);
+                    param->beginChangeGesture();
+                    param->setValueNotifyingHost (param->getDefaultValue());
+                    param->endChangeGesture();
                     return;
                 }
                 if (r == 2)

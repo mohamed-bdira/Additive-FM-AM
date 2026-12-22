@@ -26,6 +26,7 @@ namespace cortexia
 
         juce::String getCurrentName() const;
         int getCurrentIndex() const noexcept { return currentIndex; }
+        void setCurrent (const juce::String& name, int index) { setCurrentName (name); currentIndex = index; }
 
     private:
         void setCurrentName (const juce::String&);

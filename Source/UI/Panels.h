@@ -40,6 +40,16 @@ namespace cortexia::ui
         juce::OwnedArray<ModKnob> knobs;
     };
 
+    // Square button showing a curved arrow, pointing back (undo) or forward (redo)
+    class ArrowButton final : public juce::Button
+    {
+    public:
+        ArrowButton (const juce::String& title, bool pointsBack) : Button (title), back (pointsBack) {}
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+    private:
+        const bool back;
+    };
+
     class HeaderPanel final : public Panel, private juce::Timer
     {
     public:
@@ -53,6 +63,8 @@ namespace cortexia::ui
         void showPresetMenu();
         void showSaveDialog();
         juce::TextButton previous { "<" }, next { ">" }, name, save { "Save" }, panic { "Panic" };
+        ArrowButton undo { "Undo", true }, redo { "Redo", false };
+        juce::TextButton slotA { "A" }, slotB { "B" }, copy;
         ParamChoice quality, polyphony;
         ParamToggle mpe;
         ModKnob &glide, &bend, &pan, &master;

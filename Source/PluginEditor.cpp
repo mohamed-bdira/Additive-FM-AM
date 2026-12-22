@@ -63,6 +63,14 @@ void CortexiaAudioProcessorEditor::dragOperationEnded (const juce::DragAndDropTa
 //==============================================================================
 bool CortexiaAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
 {
+    if (k.getModifiers().isCommandDown() && (k.isKeyCode ('Z') || k.isKeyCode ('Y')))
+    {
+        if (k.isKeyCode ('Y') || k.getModifiers().isShiftDown())
+            processor.history.redo();
+        else
+            processor.history.undo();
+        return true;
+    }
     if (k.getModifiers().isCommandDown() || k.getModifiers().isCtrlDown() || k.getModifiers().isAltDown())
         return false;
     const auto c = juce::CharacterFunctions::toLowerCase (static_cast<juce::juce_wchar> (k.getKeyCode()));
