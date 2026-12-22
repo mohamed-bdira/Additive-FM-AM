@@ -41,6 +41,14 @@ public:
     cortexia::SynthState state;
     cortexia::PresetManager presets;
 
+    // Message thread. Plays a note from the typing keyboard; dropped if the queue is full.
+    void playFromUi (const juce::MidiMessage&) noexcept;
+
+    // Replaces Engine A's partials with the spectrum of Engine B's current sound: wavetable
+    // position and warp included, using Engine A as the modulator just like a playing voice.
+    void captureEngineB();
+
+    bool popVisuals (cortexia::VisualSnapshot& dest) noexcept { return engine.visuals.popLatest (dest); }
     void panic() noexcept { engine.panic(); }
     int getNumActiveVoices() const noexcept { return engine.getNumActiveVoices(); }
 
@@ -49,6 +57,10 @@ private:
 
     cortexia::params::RawValues rawParams;
     cortexia::SynthEngine engine;
+    juce::AudioProcessLoadMeasurer loadMeasurer;
+
+    juce::AbstractFifo uiMidiFifo { 64 };
+    std::array<std::array<std::uint8_t, 3>, 64> uiMidi {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CortexiaAudioProcessor)
 };

@@ -46,6 +46,10 @@ juce_add_plugin(Cortexia
     PRODUCT_NAME "Cortexia"
 )
 
+juce_add_binary_data(CortexiaData SOURCES
+    Resources/SairaSemiCondensed-Medium.ttf
+    Resources/SairaSemiCondensed-SemiBold.ttf)
+
 file(GLOB_RECURSE CORTEXIA_SOURCES CONFIGURE_DEPENDS "Source/*.cpp" "Source/*.h")
 target_sources(Cortexia PRIVATE ${CORTEXIA_SOURCES})
 target_include_directories(Cortexia PRIVATE Source)
@@ -73,6 +77,7 @@ endif()
 
 target_link_libraries(Cortexia PRIVATE
     cortexia_compile_flags
+    CortexiaData
     juce::juce_audio_utils
     juce::juce_dsp
     juce::juce_opengl

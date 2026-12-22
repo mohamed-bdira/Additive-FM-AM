@@ -1,11 +1,113 @@
 #include "PluginEditor.h"
 
+using namespace cortexia::ui;
+
+static const char kTypingKeys[] = "awsedftgyhujkolp;";   // C to E, an octave and a third up
+
 CortexiaAudioProcessorEditor::CortexiaAudioProcessorEditor (CortexiaAudioProcessor& p)
-    : AudioProcessorEditor (p), parameterList (p)
+    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), filters (p), macros (p), deck (p)
 {
-    addAndMakeVisible (parameterList);
-    setSize (640, 720);
+    typedNotes.fill (-1);
+    setLookAndFeel (&lookAndFeel);
+    addAndMakeVisible (content);
+    for (auto* c : std::initializer_list<juce::Component*> { &header, &engineA, &hub, &engineB, &filters, &macros, &deck })
+        content.addAndMakeVisible (c);
+    content.addChildComponent (overlay);
+
+    setWantsKeyboardFocus (true);
+    setResizable (true, true);
+    setResizeLimits (kWidth * 3 / 4, kHeight * 3 / 4, kWidth * 2, kHeight * 2);
+    getConstrainer()->setFixedAspectRatio (static_cast<double> (kWidth) / kHeight);
+    setSize (kWidth, kHeight);
+
+    // Everything, the visualizer included, is composited on the GPU. Falls back to software
+    // painting by itself where no context can be created.
+    openGl.setContinuousRepainting (false);
+    openGl.attachTo (*this);
+    startTimerHz (15);
 }
 
-void CortexiaAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (juce::Colours::black); }
-void CortexiaAudioProcessorEditor::resized() { parameterList.setBounds (getLocalBounds()); }
+CortexiaAudioProcessorEditor::~CortexiaAudioProcessorEditor()
+{
+    stopTimer();
+    openGl.detach();
+    releaseTypedNotes();
+    setLookAndFeel (nullptr);
+}
+
+void CortexiaAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (colours::background); }
+
+void CortexiaAudioProcessorEditor::resized()
+{
+    content.setBounds (0, 0, kWidth, kHeight);
+    content.setTransform (juce::AffineTransform::scale (static_cast<float> (getWidth()) / kWidth, static_cast<float> (getHeight()) / kHeight));
+    header.setBounds (0, 0, 1280, 56);
+    engineA.setBounds (0, 56, 460, 340);
+    hub.setBounds (460, 56, 360, 340);
+    engineB.setBounds (820, 56, 460, 340);
+    filters.setBounds (0, 396, 1280, 134);
+    macros.setBounds (0, 530, 320, 270);
+    deck.setBounds (320, 530, 960, 270);
+    overlay.setBounds (0, 0, kWidth, kHeight);
+}
+
+void CortexiaAudioProcessorEditor::timerCallback()
+{
+    const auto& s = hub.visualizer.getSnapshot();
+    header.setReadout (s.activeVoices, s.cpuLoadPercent);
+}
+
+void CortexiaAudioProcessorEditor::dragOperationStarted (const juce::DragAndDropTarget::SourceDetails& d) { overlay.begin (parseModPayload (d.description)); }
+void CortexiaAudioProcessorEditor::dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) { overlay.end(); }
+
+//==============================================================================
+bool CortexiaAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
+{
+    if (k.getModifiers().isCommandDown() || k.getModifiers().isCtrlDown() || k.getModifiers().isAltDown())
+        return false;
+    const auto c = juce::CharacterFunctions::toLowerCase (static_cast<juce::juce_wchar> (k.getKeyCode()));
+    if (c == 'z' || c == 'x')
+    {
+        releaseTypedNotes();
+        typingOctave = juce::jlimit (0, 8, typingOctave + (c == 'z' ? -1 : 1));
+        return true;
+    }
+    return juce::String (kTypingKeys).containsChar (c);    // notes themselves come from keyStateChanged
+}
+
+bool CortexiaAudioProcessorEditor::keyStateChanged (bool)
+{
+    if (juce::ModifierKeys::currentModifiers.isAnyModifierKeyDown())
+        return false;
+    bool used = false;
+    for (size_t i = 0; i < typedNotes.size(); ++i)
+    {
+        const bool down = juce::KeyPress::isKeyCurrentlyDown (kTypingKeys[i]);
+        if (down == (typedNotes[i] >= 0))
+            continue;
+        if (down)
+        {
+            typedNotes[i] = std::min (127, 12 * (typingOctave + 1) + static_cast<int> (i));
+            processor.playFromUi (juce::MidiMessage::noteOn (1, typedNotes[i], 0.8f));
+        }
+        else
+        {
+            processor.playFromUi (juce::MidiMessage::noteOff (1, typedNotes[i]));
+            typedNotes[i] = -1;
+        }
+        used = true;
+    }
+    return used;
+}
+
+void CortexiaAudioProcessorEditor::focusLost (FocusChangeType) { releaseTypedNotes(); }
+
+void CortexiaAudioProcessorEditor::releaseTypedNotes()
+{
+    for (auto& n : typedNotes)
+        if (n >= 0)
+        {
+            processor.playFromUi (juce::MidiMessage::noteOff (1, n));
+            n = -1;
+        }
+}

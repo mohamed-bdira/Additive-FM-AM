@@ -17,6 +17,7 @@ namespace cortexia
         juce::Result saveUserPreset (const juce::String& name);
 
         juce::StringArray getPresetNames() const;   // factory first, then user files
+        juce::String getCategory (int index) const;  // empty for Init and user presets
         int getNumFactoryPresets() const noexcept;
         void refreshUserPresets();
         bool loadPreset (int index);

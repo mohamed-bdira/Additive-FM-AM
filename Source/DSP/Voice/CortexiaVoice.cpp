@@ -70,6 +70,7 @@ namespace cortexia
 
         filter1.reset();
         resonator.reset();
+        partialMags.fill (0.0f);
         spectral.reset();
         compensated = ctx.compensated;
         subBlockIndex = drain = 0;
@@ -226,6 +227,9 @@ namespace cortexia
         const bool hop = compensated && subBlockIndex % kHopSubBlocks == 0;
         const int numPartials = std::min (static_cast<int> (std::ceil (w.partials)), kMaxPartials);
         SpectralWarps::computeMagnitudes (*ctx.state, w, partialMags.data(), hop ? std::max (numPartials, kSimdPartials) : kSimdPartials);
+
+        if (hop)
+            std::fill (partialMags.begin() + std::max (numPartials, kSimdPartials), partialMags.end(), 0.0f);
 
         const int unison = std::clamp (activeUnisonA, 1, kMaxSpectralUnison);
         const float detune = p (params::engA_unison_det) * 0.5f;     // semitones to the outermost copy

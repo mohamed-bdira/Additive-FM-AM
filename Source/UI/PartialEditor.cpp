@@ -1,0 +1,185 @@
+#include "PartialEditor.h"
+#include "CortexiaLookAndFeel.h"
+
+namespace cortexia::ui
+{
+    static constexpr float kWarp = 8.0f;
+
+    // Cube root: a 1/k series stays readable to the last partial (-54 dB is still an eighth high).
+    static float ampToHeight (float a) noexcept { return std::cbrt (a); }
+    static float heightToAmp (float h) noexcept { return h * h * h; }
+
+    float PartialEditor::partialToX (float k) noexcept
+    {
+        return std::log2 ((k + kWarp) / (1.0f + kWarp)) / std::log2 ((kMaxPartials + 1.0f + kWarp) / (1.0f + kWarp));
+    }
+
+    float PartialEditor::xToPartial (float x) noexcept
+    {
+        return (1.0f + kWarp) * std::pow ((kMaxPartials + 1.0f + kWarp) / (1.0f + kWarp), x) - kWarp;
+    }
+
+    PartialEditor::PartialEditor (CortexiaAudioProcessor& p) : processor (p)
+    {
+        setTitle ("Partial editor");
+        setMouseCursor (juce::MouseCursor::CrosshairCursor);
+        startTimerHz (20);
+    }
+
+    void PartialEditor::setView (View v)
+    {
+        view = v;
+        hovered = -1;
+        repaint();
+    }
+
+    // Presets, capture and automation change the data behind our back, so compare what is shown.
+    void PartialEditor::timerCallback()
+    {
+        size_t hash = static_cast<size_t> (processor.apvts.getRawParameterValue ("engA_partials")->load());
+        const auto mix = [&hash] (const auto& values)
+        {
+            for (const auto& v : values)
+                hash = hash * 31 + std::bit_cast<std::uint32_t> (v.load (std::memory_order_relaxed));
+        };
+        mix (processor.state.partialAmps);
+        mix (processor.state.spectralCurve);
+        if (hash != shownHash)
+        {
+            shownHash = hash;
+            repaint();
+        }
+    }
+
+    void PartialEditor::mouseDown (const juce::MouseEvent& e)
+    {
+        last = e.position;
+        drawTo (last, last, e.mods.isPopupMenu());
+    }
+
+    void PartialEditor::mouseDrag (const juce::MouseEvent& e)
+    {
+        drawTo (last, e.position, e.mods.isPopupMenu());
+        last = e.position;
+        mouseMove (e);
+    }
+
+    void PartialEditor::mouseMove (const juce::MouseEvent& e)
+    {
+        hovered = std::clamp (static_cast<int> (xToPartial (e.position.x / static_cast<float> (getWidth()))), 1, kMaxPartials) - 1;
+        repaint();
+    }
+
+    void PartialEditor::mouseExit (const juce::MouseEvent&)
+    {
+        hovered = -1;
+        repaint();
+    }
+
+    void PartialEditor::drawTo (juce::Point<float> a, juce::Point<float> b, bool restore)
+    {
+        if (a.x > b.x)
+            std::swap (a, b);
+        const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
+        const auto heightAt = [&] (float x)
+        {
+            const float t = b.x - a.x > 0.5f ? std::clamp ((x - a.x) / (b.x - a.x), 0.0f, 1.0f) : 1.0f;
+            return std::clamp (1.0f - (a.y + (b.y - a.y) * t) / h, 0.0f, 1.0f);
+        };
+
+        if (view == View::Harmonics)
+        {
+            const int from = std::clamp (static_cast<int> (xToPartial (a.x / w)), 1, kMaxPartials);
+            const int to = std::clamp (static_cast<int> (xToPartial (b.x / w)), 1, kMaxPartials);
+            for (int k = from; k <= to; ++k)
+            {
+                const float x = partialToX (static_cast<float> (k) + 0.5f) * w;
+                processor.state.setPartial (k - 1, restore ? 1.0f / static_cast<float> (k) : heightToAmp (heightAt (x)));
+            }
+        }
+        else
+        {
+            const float last_ = kSpectralCurveSize - 1.0f;
+            const int from = std::clamp (juce::roundToInt (a.x / w * last_), 0, kSpectralCurveSize - 1);
+            const int to = std::clamp (juce::roundToInt (b.x / w * last_), 0, kSpectralCurveSize - 1);
+            for (int i = from; i <= to; ++i)
+                processor.state.setCurvePoint (i, restore ? 1.0f : 2.0f * heightAt (static_cast<float> (i) / last_ * w));
+        }
+        repaint();
+    }
+
+    void PartialEditor::paint (juce::Graphics& g)
+    {
+        g.setColour (colours::well);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+        view == View::Harmonics ? paintHarmonics (g) : paintCurve (g);
+    }
+
+    void PartialEditor::paintHarmonics (juce::Graphics& g)
+    {
+        const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
+        const int active = juce::roundToInt (processor.apvts.getRawParameterValue ("engA_partials")->load());
+
+        juce::Path on, off;
+        for (int k = 1; k <= kMaxPartials; ++k)
+        {
+            const float x0 = partialToX (static_cast<float> (k)) * w, x1 = partialToX (static_cast<float> (k + 1)) * w;
+            const float top = ampToHeight (processor.state.partialAmps[static_cast<size_t> (k - 1)].load()) * (h - 4.0f);
+            if (top > 0.5f)
+                (k <= active ? on : off).addRectangle (x0, h - top, std::max (0.8f, x1 - x0 - (x1 - x0 > 2.5f ? 1.0f : 0.0f)), top);
+        }
+        g.setGradientFill ({ colours::engineA, 0.0f, 0.0f, colours::engineA.withMultipliedBrightness (0.45f), 0.0f, h, false });
+        g.fillPath (on);
+        g.setColour (colours::line);
+        g.fillPath (off);
+
+        juce::String text = "Drag to draw partials, right-drag for 1/k";
+        if (hovered >= 0)
+        {
+            const float amp = processor.state.partialAmps[static_cast<size_t> (hovered)].load();
+            text = "Partial " + juce::String (hovered + 1) + "   " + (amp > 1.0e-5f ? juce::String (juce::Decibels::gainToDecibels (amp), 1) + " dB" : juce::String ("silent"));
+            const float x0 = partialToX (static_cast<float> (hovered + 1)) * w, x1 = partialToX (static_cast<float> (hovered + 2)) * w;
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            g.fillRect (x0, 0.0f, std::max (1.0f, x1 - x0), h);
+        }
+        g.setColour (colours::dim);
+        g.setFont (font (12.0f));
+        g.drawText (text, getLocalBounds().reduced (8, 5), juce::Justification::topRight);
+    }
+
+    void PartialEditor::paintCurve (juce::Graphics& g)
+    {
+        const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
+        g.setFont (font (11.0f));
+        for (float hz : { 100.0f, 1000.0f, 10000.0f })
+        {
+            const float x = std::log10 (hz / 20.0f) / 3.0f * w;
+            g.setColour (colours::line.withAlpha (0.6f));
+            g.drawVerticalLine (juce::roundToInt (x), 0.0f, h);
+            g.setColour (colours::dim);
+            g.drawText (hz >= 1000.0f ? juce::String (juce::roundToInt (hz / 1000.0f)) + " kHz" : "100 Hz",
+                        juce::Rectangle<float> (x + 4.0f, h - 16.0f, 50.0f, 14.0f), juce::Justification::centredLeft);
+        }
+        g.setColour (colours::line);
+        g.drawHorizontalLine (juce::roundToInt (h * 0.5f), 0.0f, w);
+
+        juce::Path curve;
+        for (int i = 0; i < kSpectralCurveSize; ++i)
+        {
+            const float x = static_cast<float> (i) / (kSpectralCurveSize - 1) * w;
+            const float y = h * (1.0f - 0.5f * processor.state.spectralCurve[static_cast<size_t> (i)].load());
+            i == 0 ? curve.startNewSubPath (x, y) : curve.lineTo (x, y);
+        }
+        auto fill = curve;
+        fill.lineTo (w, h);
+        fill.lineTo (0.0f, h);
+        fill.closeSubPath();
+        g.setColour (colours::engineA.withAlpha (0.16f));
+        g.fillPath (fill);
+        g.setColour (colours::engineA);
+        g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+        g.setColour (colours::dim);
+        g.setFont (font (12.0f));
+        g.drawText ("Drag to shape partial levels, right-drag to flatten", getLocalBounds().reduced (8, 5), juce::Justification::topRight);
+    }
+}

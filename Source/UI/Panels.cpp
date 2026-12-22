@@ -1,0 +1,1048 @@
+#include "Panels.h"
+#include "DSP/Engines/FactoryWavetables.h"
+
+namespace cortexia::ui
+{
+    using namespace params;
+
+    static juce::RangedAudioParameter& parameter (CortexiaAudioProcessor& p, int index) { return *p.apvts.getParameter (def (index).id); }
+    static float value (CortexiaAudioProcessor& p, int index) { return p.apvts.getRawParameterValue (def (index).id)->load(); }
+
+    static void showError (juce::Component* c, const juce::String& title, const juce::String& message)
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title).withMessage (message)
+                                          .withButton ("OK").withAssociatedComponent (c), nullptr);
+    }
+
+    //==============================================================================
+    ParamChoice::ParamChoice (CortexiaAudioProcessor& p, int index)
+    {
+        const auto& d = def (index);
+        if (d.kind == Kind::Choice)
+            addItemList (juce::StringArray::fromTokens (d.choices, "|", {}), 1);
+        else
+            for (int v = static_cast<int> (d.min); v <= static_cast<int> (d.max); ++v)
+                addItem (juce::String (v), v - static_cast<int> (d.min) + 1);
+        setTitle (d.name);
+        setTooltip (d.name);
+        attachment = std::make_unique<juce::ComboBoxParameterAttachment> (parameter (p, index), *this);
+    }
+
+    ParamToggle::ParamToggle (CortexiaAudioProcessor& p, int index, const juce::String& label, juce::Colour c) : ToggleButton (label)
+    {
+        setColour (juce::ToggleButton::tickColourId, c);
+        setTitle (def (index).name);
+        attachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (p, index), *this);
+    }
+
+    //==============================================================================
+    void Panel::paint (juce::Graphics& g)
+    {
+        g.setColour (colours::panel);
+        g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 6.0f);
+    }
+
+    ModKnob& Panel::addKnob (int param, const juce::String& label, juce::Colour c)
+    {
+        auto* k = knobs.add (new ModKnob (processor, param, label, c));
+        addAndMakeVisible (k);
+        return *k;
+    }
+
+    void Panel::layoutRow (juce::Rectangle<int> r, std::initializer_list<juce::Component*> items)
+    {
+        const float w = static_cast<float> (r.getWidth()) / static_cast<float> (items.size());
+        float x = static_cast<float> (r.getX());
+        for (auto* c : items)
+        {
+            if (c != nullptr)
+            {
+                const auto cell = juce::Rectangle<float> (x, static_cast<float> (r.getY()), w, static_cast<float> (r.getHeight())).toNearestInt();
+                c->setBounds (dynamic_cast<ModKnob*> (c) != nullptr ? cell : cell.withSizeKeepingCentre (cell.getWidth() - 6, 24));
+            }
+            x += w;
+        }
+    }
+
+    //==============================================================================
+    HeaderPanel::HeaderPanel (CortexiaAudioProcessor& p)
+        : Panel (p), quality (p, oversampling), polyphony (p, params::polyphony), mpe (p, mpe_enable, "MPE", colours::midi),
+          glide (addKnob (glide_time, "Glide", colours::filter)), bend (addKnob (bend_range, "Bend", colours::filter)),
+          pan (addKnob (voice_pan, "Pan", colours::filter)), master (addKnob (master_gain, "Master", colours::filter))
+    {
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &panic, &quality, &polyphony, &mpe })
+            addAndMakeVisible (c);
+        previous.setTitle ("Previous preset");
+        next.setTitle ("Next preset");
+        previous.onClick = [this] { processor.presets.loadNext (-1); };
+        next.onClick = [this] { processor.presets.loadNext (1); };
+        name.onClick = [this] { showPresetMenu(); };
+        name.setColour (juce::TextButton::buttonColourId, colours::well);
+        save.onClick = [this] { showSaveDialog(); };
+        panic.onClick = [this] { processor.panic(); };
+        panic.setTooltip ("Silence every voice now");
+        quality.setTooltip ("Engine B oversampling: higher is cleaner and uses more CPU");
+        polyphony.setTooltip ("Maximum voices. 1 plays legato.");
+        mpe.setTooltip ("Per-note pitch bend and pressure from an MPE controller");
+        timerCallback();
+        startTimerHz (10);
+    }
+
+    void HeaderPanel::timerCallback()
+    {
+        if (const auto n = processor.presets.getCurrentName(); n != name.getButtonText())
+            name.setButtonText (n);
+    }
+
+    void HeaderPanel::setReadout (int v, float c)
+    {
+        if (v != voices || std::abs (c - cpu) >= 0.5f)
+        {
+            voices = v;
+            cpu = c;
+            repaint();
+        }
+    }
+
+    void HeaderPanel::showPresetMenu()
+    {
+        processor.presets.refreshUserPresets();
+        const auto names = processor.presets.getPresetNames();
+        const int factory = processor.presets.getNumFactoryPresets(), current = processor.presets.getCurrentIndex();
+
+        juce::PopupMenu menu, user;
+        juce::StringArray categories;
+        std::vector<juce::PopupMenu> subs;
+        for (int i = 0; i < names.size(); ++i)
+        {
+            if (i >= factory)
+            {
+                user.addItem (i + 1, names[i], true, i == current);
+                continue;
+            }
+            const auto category = processor.presets.getCategory (i);
+            if (category.isEmpty())
+            {
+                menu.addItem (i + 1, names[i], true, i == current);
+                continue;
+            }
+            int c = categories.indexOf (category);
+            if (c < 0)
+            {
+                c = categories.size();
+                categories.add (category);
+                subs.emplace_back();
+            }
+            subs[static_cast<size_t> (c)].addItem (i + 1, names[i], true, i == current);
+        }
+        for (int c = 0; c < categories.size(); ++c)
+            menu.addSubMenu (categories[c], subs[static_cast<size_t> (c)]);
+        menu.addSeparator();
+        menu.addSubMenu (user.getNumItems() > 0 ? "Your presets" : "Your presets (none saved yet)", user, user.getNumItems() > 0);
+        menu.addItem (100000, "Open preset folder");
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (name),
+            [safe = juce::Component::SafePointer<HeaderPanel> (this)] (int r)
+            {
+                if (safe == nullptr || r == 0)
+                    return;
+                if (r == 100000)
+                {
+                    PresetManager::getUserPresetFolder().createDirectory();
+                    PresetManager::getUserPresetFolder().revealToUser();
+                }
+                else if (! safe->processor.presets.loadPreset (r - 1))
+                    showError (safe, "Preset not loaded", "The file is damaged or was made by a newer version of Cortexia.");
+            });
+    }
+
+    void HeaderPanel::showSaveDialog()
+    {
+        auto* dialog = new juce::AlertWindow ("Save preset", "Saving under an existing name replaces that preset.", juce::MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor ("name", processor.presets.getCurrentName(), "Name");
+        dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        dialog->enterModalState (true, juce::ModalCallbackFunction::create (
+            [safe = juce::Component::SafePointer<HeaderPanel> (this), dialog] (int r)
+            {
+                if (r != 1 || safe == nullptr)
+                    return;
+                if (const auto result = safe->processor.presets.saveUserPreset (dialog->getTextEditorContents ("name")); result.failed())
+                    showError (safe, "Preset not saved", result.getErrorMessage());
+            }), true);
+    }
+
+    void HeaderPanel::paint (juce::Graphics& g)
+    {
+        // Mark: a cyan and a magenta wave crossing, the two engines sharing one line
+        juce::Path a, b;
+        for (int i = 0; i <= 40; ++i)
+        {
+            const float t = static_cast<float> (i) / 40.0f, x = 16.0f + t * 34.0f;
+            const float y = 10.0f * std::sin (t * juce::MathConstants<float>::twoPi);
+            i == 0 ? a.startNewSubPath (x, 28.0f - y) : a.lineTo (x, 28.0f - y);
+            i == 0 ? b.startNewSubPath (x, 28.0f + y) : b.lineTo (x, 28.0f + y);
+        }
+        g.setColour (colours::engineB);
+        g.strokePath (b, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (colours::engineA);
+        g.strokePath (a, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (colours::text);
+        g.setFont (font (27.0f, true));
+        g.drawText ("Cortexia", 60, 0, 120, getHeight(), juce::Justification::centredLeft);
+
+        g.setFont (font (12.5f));
+        g.setColour (colours::dim);
+        g.drawText ("Active", 634, 11, 44, 16, juce::Justification::centredLeft);
+        g.drawText ("CPU", 634, 29, 44, 16, juce::Justification::centredLeft);
+        g.drawText ("Voices", 744, 4, 60, 15, juce::Justification::centred);
+        g.drawText ("Quality", 812, 4, 60, 15, juce::Justification::centred);
+        g.setColour (colours::text);
+        g.drawText (juce::String (voices), 676, 11, 46, 16, juce::Justification::centredRight);
+        g.setColour (cpu > 80.0f ? colours::engineB : colours::text);
+        g.drawText (juce::String (juce::roundToInt (cpu)) + "%", 676, 29, 46, 16, juce::Justification::centredRight);
+    }
+
+    void HeaderPanel::resized()
+    {
+        const int y = 15, h = 26;
+        previous.setBounds (204, y, 26, h);
+        name.setBounds (234, y, 220, h);
+        next.setBounds (458, y, 26, h);
+        save.setBounds (494, y, 52, h);
+        panic.setBounds (560, y, 56, h);
+        polyphony.setBounds (744, 21, 60, 24);
+        quality.setBounds (812, 21, 60, 24);
+        mpe.setBounds (888, y, 62, h);
+        auto r = getLocalBounds().removeFromRight (290).withTrimmedRight (8).withTrimmedTop (2);
+        layoutRow (r, { &glide, &bend, &pan, &master });
+    }
+
+    //==============================================================================
+    EngineAPanel::EngineAPanel (CortexiaAudioProcessor& p) : Panel (p), power (p, engA_enable, "Additive", colours::engineA), editor (p)
+    {
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &harmonics, &curve, &shapes, &editor })
+            addAndMakeVisible (c);
+        for (auto* b : { &harmonics, &curve })
+        {
+            b->setRadioGroupId (1);
+            b->setClickingTogglesState (true);
+            b->setColour (juce::TextButton::buttonOnColourId, colours::engineA);
+        }
+        harmonics.setConnectedEdges (juce::Button::ConnectedOnRight);
+        curve.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        harmonics.setToggleState (true, juce::dontSendNotification);
+        harmonics.onClick = [this] { editor.setView (PartialEditor::View::Harmonics); };
+        curve.onClick = [this] { editor.setView (PartialEditor::View::FilterCurve); };
+        shapes.onClick = [this] { showShapeMenu(); };
+        shapes.setTooltip ("Fill the partials with a starting shape");
+
+        const auto c = colours::engineA;
+        addKnob (engA_level, "Level", c);
+        addKnob (engA_octave, "Octave", c);
+        addKnob (engA_semi, "Semi", c);
+        addKnob (engA_fine, "Fine", c);
+        addKnob (engA_partials, "Partials", c);
+        addKnob (engA_odd_even, "Odd / even", c);
+        addKnob (engA_prism, "Prism", c);
+        addKnob (engA_blur, "Blur", c);
+        addKnob (engA_unison_v, "Unison", c);
+        addKnob (engA_unison_det, "Detune", c);
+        addKnob (engA_unison_wid, "Width", c);
+    }
+
+    void EngineAPanel::showShapeMenu()
+    {
+        juce::PopupMenu menu;
+        const juce::StringArray names { "Sine", "Triangle", "Sawtooth", "Square", "Bright (1/sqrt k)", "Every third", "Octaves", "Random" };
+        for (int i = 0; i < names.size(); ++i)
+            menu.addItem (i + 1, names[i]);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (shapes),
+            [safe = juce::Component::SafePointer<EngineAPanel> (this)] (int r)
+            {
+                if (safe == nullptr || r == 0)
+                    return;
+                auto& random = juce::Random::getSystemRandom();
+                for (int k = 1; k <= kMaxPartials; ++k)
+                {
+                    const float f = static_cast<float> (k);
+                    float a = 0.0f;
+                    switch (r)
+                    {
+                        case 1: a = k == 1 ? 1.0f : 0.0f; break;
+                        case 2: a = k % 2 == 1 ? 1.0f / (f * f) : 0.0f; break;
+                        case 3: a = 1.0f / f; break;
+                        case 4: a = k % 2 == 1 ? 1.0f / f : 0.0f; break;
+                        case 5: a = 1.0f / std::sqrt (f); break;
+                        case 6: a = k % 3 == 1 ? 1.0f / f : 0.0f; break;
+                        case 7: a = juce::isPowerOfTwo (k) ? 1.0f / std::sqrt (f) : 0.0f; break;
+                        default: a = random.nextFloat() / f; break;
+                    }
+                    safe->processor.state.setPartial (k - 1, a);
+                }
+            });
+    }
+
+    void EngineAPanel::resized()
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto top = r.removeFromTop (24);
+        power.setBounds (top.removeFromLeft (110));
+        shapes.setBounds (top.removeFromRight (64));
+        top.removeFromRight (10);
+        curve.setBounds (top.removeFromRight (86));
+        harmonics.setBounds (top.removeFromRight (86));
+        r.removeFromTop (6);
+        editor.setBounds (r.removeFromTop (146));
+        r.removeFromTop (4);
+        auto row = r.removeFromTop (r.getHeight() / 2);
+        layoutRow (row, { knobs[0], knobs[1], knobs[2], knobs[3], knobs[4], nullptr });
+        layoutRow (r, { knobs[5], knobs[6], knobs[7], knobs[8], knobs[9], knobs[10] });
+    }
+
+    //==============================================================================
+    HubPanel::HubPanel (CortexiaAudioProcessor& p)
+        : Panel (p), visualizer (p), mixMode (p, mix_mode), capture (juce::CharPointer_UTF8 ("Capture B \xe2\x86\x92 A"))
+    {
+        addAndMakeVisible (visualizer);
+        addAndMakeVisible (mixMode);
+        addAndMakeVisible (capture);
+        capture.setTooltip ("Analyse Engine B's current sound and load its harmonics into Engine A");
+        capture.onClick = [this] { processor.captureEngineB(); };
+        const auto arrow = juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x92 "));
+        addKnob (xmod_a_to_b_pm, "A" + arrow + "B phase", colours::engineB);
+        addKnob (xmod_a_to_b_am, "A" + arrow + "B amp", colours::engineB);
+        addKnob (xmod_b_to_a_am, "B" + arrow + "A amp", colours::engineA);
+        addKnob (split_freq, "Split at", colours::filter);
+    }
+
+    void HubPanel::resized()
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto buttons = r.removeFromBottom (26);
+        mixMode.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 4));
+        capture.setBounds (buttons.withTrimmedLeft (8));
+        r.removeFromBottom (4);
+        layoutRow (r.removeFromBottom (74), { knobs[0], knobs[1], knobs[2], knobs[3] });
+        r.removeFromBottom (4);
+        visualizer.setBounds (r);
+    }
+
+    //==============================================================================
+    WavetableView::WavetableView (CortexiaAudioProcessor& p) : processor (p)
+    {
+        setTitle ("Wavetable frames");
+        timerCallback();
+        startTimerHz (20);
+    }
+
+    void WavetableView::timerCallback()
+    {
+        const int revision = processor.state.revision.load();
+        const float position = value (processor, engB_wt_pos);
+        if (revision == shownRevision && juce::exactlyEqual (position, shownPosition))
+            return;
+        shownPosition = position;
+        if (revision != shownRevision)
+        {
+            shownRevision = revision;
+            const auto data = processor.state.getWavetableFrames();
+            const int total = static_cast<int> (data.size()) / kWavetableSize, shown = std::min (total, 28);
+            frames.assign (static_cast<size_t> (shown), std::vector<float> (96));
+            for (int f = 0; f < shown; ++f)
+            {
+                const int source = shown > 1 ? f * (total - 1) / (shown - 1) : 0;
+                for (int i = 0; i < 96; ++i)
+                    frames[static_cast<size_t> (f)][static_cast<size_t> (i)] = data[static_cast<size_t> (source * kWavetableSize + i * (kWavetableSize - 1) / 95)];
+            }
+        }
+        repaint();
+    }
+
+    void WavetableView::paint (juce::Graphics& g)
+    {
+        g.setColour (colours::well);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+        if (frames.empty())
+            return;
+
+        const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
+        const int n = static_cast<int> (frames.size());
+        const auto trace = [&] (float position)
+        {
+            // position 0 is at the front, 1 at the back
+            const float x = position * static_cast<float> (n - 1);
+            const int a = std::min (static_cast<int> (x), n - 1), b = std::min (a + 1, n - 1);
+            const float left = w * (0.05f + 0.22f * position), baseline = h * (0.74f - 0.46f * position);
+            juce::Path p;
+            for (size_t i = 0; i < 96; ++i)
+            {
+                const float v = math::lerp (frames[static_cast<size_t> (a)][i], frames[static_cast<size_t> (b)][i], x - static_cast<float> (a));
+                const juce::Point<float> at { left + w * 0.68f * static_cast<float> (i) / 95.0f, baseline - v * h * 0.18f };
+                i == 0 ? p.startNewSubPath (at) : p.lineTo (at);
+            }
+            return p;
+        };
+
+        for (int f = n - 1; f >= 0; --f)
+        {
+            const float position = n > 1 ? static_cast<float> (f) / static_cast<float> (n - 1) : 0.0f;
+            g.setColour (colours::engineB.withAlpha (0.42f - 0.26f * position));
+            g.strokePath (trace (position), juce::PathStrokeType (1.0f));
+        }
+        const auto current = trace (shownPosition);
+        g.setColour (colours::engineB.withAlpha (0.25f));
+        g.strokePath (current, juce::PathStrokeType (6.0f, juce::PathStrokeType::curved));
+        g.setColour (juce::Colour (0xffffc4dd));
+        g.strokePath (current, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
+    }
+
+    //==============================================================================
+    EngineBPanel::EngineBPanel (CortexiaAudioProcessor& p)
+        : Panel (p), power (p, engB_enable, "Wavetable", colours::engineB), view (p), warpMode (p, engB_warp_mode)
+    {
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &tables, &view, &warpMode })
+            addAndMakeVisible (c);
+
+        const auto names = wavetables::getFactoryNames();
+        tables.addItemList (names, 1);
+        tables.addSeparator();
+        tables.addItem ("Load audio file...", 1000);
+        tables.setTitle ("Wavetable");
+        tables.onChange = [this, names]
+        {
+            const int id = tables.getSelectedId();
+            if (id == 1000)
+                chooseFile();
+            else if (id > 0)
+                processor.state.loadFactoryWavetable (id - 1);
+            shownName = {};
+            timerCallback();
+        };
+
+        const auto c = colours::engineB;
+        addKnob (engB_level, "Level", c);
+        addKnob (engB_octave, "Octave", c);
+        addKnob (engB_semi, "Semi", c);
+        addKnob (engB_fine, "Fine", c);
+        addKnob (engB_wt_pos, "Position", c);
+        addKnob (engB_warp_amt, "Warp", c);
+        addKnob (engB_unison_v, "Unison", c);
+        addKnob (engB_unison_det, "Detune", c);
+        addKnob (engB_unison_wid, "Width", c);
+        timerCallback();
+        startTimerHz (5);
+    }
+
+    void EngineBPanel::timerCallback()
+    {
+        if (const auto n = processor.state.getWavetableName(); n != shownName)
+        {
+            shownName = n;
+            const int factory = wavetables::indexOf (n);
+            if (factory >= 0)
+                tables.setSelectedId (factory + 1, juce::dontSendNotification);
+            else
+            {
+                tables.setSelectedId (0, juce::dontSendNotification);
+                tables.setText (n, juce::dontSendNotification);
+            }
+        }
+    }
+
+    void EngineBPanel::chooseFile()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Load a wavetable (2048 samples per frame) or a single cycle", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [safe = juce::Component::SafePointer<EngineBPanel> (this)] (const juce::FileChooser& fc)
+            {
+                if (safe == nullptr || ! fc.getResult().existsAsFile())
+                    return;
+                if (const auto r = safe->processor.state.loadWavetableFile (fc.getResult()); r.failed())
+                    showError (safe, "Wavetable not loaded", r.getErrorMessage());
+            });
+    }
+
+    void EngineBPanel::resized()
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto top = r.removeFromTop (24);
+        power.setBounds (top.removeFromLeft (120));
+        tables.setBounds (top.removeFromRight (190));
+        r.removeFromTop (6);
+        view.setBounds (r.removeFromTop (146));
+        r.removeFromTop (4);
+        auto row = r.removeFromTop (r.getHeight() / 2);
+        layoutRow (row, { knobs[0], knobs[1], knobs[2], knobs[3], knobs[4] });
+        layoutRow (r, { &warpMode, knobs[5], knobs[6], knobs[7], knobs[8] });
+    }
+
+    //==============================================================================
+    FilterCurve::FilterCurve (CortexiaAudioProcessor& p) : processor (p)
+    {
+        setTitle ("Filter 1 response");
+        timerCallback();
+        startTimerHz (30);
+    }
+
+    void FilterCurve::timerCallback()
+    {
+        const std::array<float, 4> now { value (processor, flt1_type), value (processor, flt1_cutoff), value (processor, flt1_res), value (processor, flt1_enable) };
+        if (now != shown)
+        {
+            shown = now;
+            repaint();
+        }
+    }
+
+    void FilterCurve::paint (juce::Graphics& g)
+    {
+        g.setColour (colours::well);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+        const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
+        const int type = juce::roundToInt (shown[0]);
+        const double k = 2.0 - 2.0 * std::min (0.985f, shown[2]);
+
+        // Analogue prototype of the SVF: exact at the frequencies that matter for a display
+        juce::Path p;
+        for (float x = 0.0f; x <= w; x += 1.5f)
+        {
+            const double hz = 20.0 * std::pow (1000.0, x / w);
+            const std::complex<double> s (0.0, hz / std::max (20.0, static_cast<double> (shown[1])));
+            const auto den = s * s + k * s + 1.0;
+            std::complex<double> r = 1.0 / den;
+            if (type == ZdfSvfFilter::LP24)       r *= 1.0 / (s * s + 1.41421356 * s + 1.0);
+            else if (type == ZdfSvfFilter::BP)    r = s * std::max (k, 0.25) / den;
+            else if (type == ZdfSvfFilter::HP)    r = s * s / den;
+            else if (type == ZdfSvfFilter::Notch) r = (s * s + 1.0) / den;
+            const float db = static_cast<float> (20.0 * std::log10 (std::abs (r) + 1.0e-6));
+            const float y = juce::jmap (std::clamp (db, -42.0f, 30.0f), -42.0f, 30.0f, h, 2.0f);
+            x <= 0.0f ? p.startNewSubPath (x, y) : p.lineTo (x, y);
+        }
+        const auto c = colours::filter.withAlpha (shown[3] >= 0.5f ? 1.0f : 0.3f);
+        auto fill = p;
+        fill.lineTo (w, h);
+        fill.lineTo (0.0f, h);
+        fill.closeSubPath();
+        g.setColour (c.withMultipliedAlpha (0.14f));
+        g.fillPath (fill);
+        g.setColour (c);
+        g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+    }
+
+    FilterPanel::FilterPanel (CortexiaAudioProcessor& p)
+        : Panel (p), power1 (p, flt1_enable, "Filter", colours::filter), power2 (p, flt2_enable, "Color resonator", colours::filter),
+          type (p, flt1_type), scale (p, flt2_scale), routing (p, flt_routing), response (p)
+    {
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &power1, &power2, &type, &scale, &routing, &response })
+            addAndMakeVisible (c);
+        scale.setTooltip ("Used when one note is held. Two or more notes tune the resonator to that chord.");
+        routing.setTooltip ("Serial: filter into resonator. Parallel: Mix crossfades between them.");
+        addKnob (flt1_cutoff, "Cutoff", colours::filter);
+        addKnob (flt1_res, "Resonance", colours::filter);
+        addKnob (flt1_drive, "Drive", colours::filter);
+        addKnob (flt1_keytrack, "Keytrack", colours::filter);
+        addKnob (flt2_q, "Q", colours::filter);
+        addKnob (flt2_mix, "Mix", colours::filter);
+    }
+
+    void FilterPanel::paint (juce::Graphics& g)
+    {
+        Panel::paint (g);
+        g.setColour (colours::dim);
+        g.setFont (font (12.5f));
+        g.drawText ("Routing", routing.getBounds().translated (0, -20).withHeight (16), juce::Justification::centred);
+    }
+
+    void FilterPanel::resized()
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto left = r.removeFromLeft (700), right = r.removeFromRight (400);
+
+        auto head = left.removeFromLeft (110);
+        power1.setBounds (head.removeFromTop (24));
+        head.removeFromTop (12);
+        type.setBounds (head.removeFromTop (24).withTrimmedRight (8));
+        response.setBounds (left.removeFromLeft (250).reduced (0, 2));
+        left.removeFromLeft (8);
+        layoutRow (left.withSizeKeepingCentre (left.getWidth(), 92), { knobs[0], knobs[1], knobs[2], knobs[3] });
+
+        routing.setBounds (r.withSizeKeepingCentre (96, 24).translated (0, 6));
+
+        auto head2 = right.removeFromLeft (170);
+        power2.setBounds (head2.removeFromTop (24));
+        head2.removeFromTop (12);
+        scale.setBounds (head2.removeFromTop (24).withTrimmedRight (30));
+        layoutRow (right.withSizeKeepingCentre (right.getWidth(), 92), { knobs[4], knobs[5] });
+    }
+
+    //==============================================================================
+    MacroPanel::MacroPanel (CortexiaAudioProcessor& p) : Panel (p)
+    {
+        for (int m = 0; m < kNumMacros; ++m)
+        {
+            addKnob (macro_1 + m, {}, colours::macro);
+            addAndMakeVisible (pills.add (new ModSourcePill (static_cast<ModSource> (static_cast<int> (ModSource::Macro1) + m))));
+        }
+    }
+
+    void MacroPanel::resized()
+    {
+        const auto r = getLocalBounds().reduced (12, 10);
+        const int w = r.getWidth() / 4, h = r.getHeight() / 2;
+        for (int m = 0; m < kNumMacros; ++m)
+        {
+            juce::Rectangle<int> cell (r.getX() + (m % 4) * w, r.getY() + (m / 4) * h, w, h);
+            pills[m]->setBounds (cell.removeFromBottom (24).reduced (5, 2));
+            knobs[m]->setBounds (cell);
+        }
+    }
+
+    //==============================================================================
+    namespace
+    {
+        class EnvelopeGraph final : public juce::Component, private juce::Timer
+        {
+        public:
+            EnvelopeGraph (CortexiaAudioProcessor& p, int first) : processor (p), base (first)
+            {
+                timerCallback();
+                startTimerHz (20);
+            }
+            ~EnvelopeGraph() override { stopTimer(); }
+
+            void paint (juce::Graphics& g) override
+            {
+                g.setColour (colours::well);
+                g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+                const auto r = getLocalBounds().toFloat().reduced (6.0f);
+
+                // Square-root time so a 2 ms attack stays visible next to a 2 s release
+                const auto length = [] (float ms) { return std::sqrt (ms); };
+                const float a = length (shown[0]), h = length (shown[1]), d = length (shown[2]), rel = length (shown[4]);
+                const float hold = std::max (6.0f, (a + h + d + rel) * 0.18f);
+                const float scale = r.getWidth() / (a + h + d + rel + hold);
+                const float k = 0.01f + 6.0f * shown[5];
+
+                juce::Path p;
+                float x = r.getX();
+                p.startNewSubPath (x, r.getBottom());
+                const auto segment = [&] (float len, float from, float to)
+                {
+                    for (int i = 1; i <= 20; ++i)
+                    {
+                        const float t = static_cast<float> (i) / 20.0f;
+                        const float v = from + (to - from) * (1.0f - std::exp (-k * t)) / (1.0f - std::exp (-k));
+                        p.lineTo (x + len * scale * t, r.getBottom() - v * r.getHeight());
+                    }
+                    x += len * scale;
+                };
+                segment (a, 0.0f, 1.0f);
+                segment (h, 1.0f, 1.0f);
+                segment (d, 1.0f, shown[3]);
+                segment (hold, shown[3], shown[3]);
+                segment (rel, shown[3], 0.0f);
+
+                auto fill = p;
+                fill.closeSubPath();
+                g.setColour (colours::envelope.withAlpha (0.14f));
+                g.fillPath (fill);
+                g.setColour (colours::envelope);
+                g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+            }
+
+        private:
+            void timerCallback() override
+            {
+                std::array<float, 6> now;
+                for (int i = 0; i < 6; ++i)
+                    now[static_cast<size_t> (i)] = value (processor, base + i);
+                if (now != shown)
+                {
+                    shown = now;
+                    repaint();
+                }
+            }
+            CortexiaAudioProcessor& processor;
+            int base;
+            std::array<float, 6> shown {};
+        };
+
+        struct EnvelopePage final : Panel
+        {
+            explicit EnvelopePage (CortexiaAudioProcessor& p) : Panel (p)
+            {
+                for (int e = 0; e < kNumEnvelopes; ++e)
+                {
+                    const int base = env1_a + e * (env2_a - env1_a);
+                    addAndMakeVisible (graphs.add (new EnvelopeGraph (p, base)));
+                    const char* labels[] { "Attack", "Hold", "Decay", "Sustain", "Release", "Curve" };
+                    for (int i = 0; i < 6; ++i)
+                        addKnob (base + i, labels[i], colours::envelope);
+                }
+            }
+            void paint (juce::Graphics& g) override
+            {
+                g.setColour (colours::dim);
+                g.setFont (font (13.0f));
+                const char* names[] { "Env 1, amplitude", "Env 2", "Env 3" };
+                for (int e = 0; e < kNumEnvelopes; ++e)
+                    g.drawText (names[e], graphs[e]->getX() + 2, 0, 200, 18, juce::Justification::centredLeft);
+            }
+            void resized() override
+            {
+                const int w = getWidth() / kNumEnvelopes;
+                for (int e = 0; e < kNumEnvelopes; ++e)
+                {
+                    auto r = juce::Rectangle<int> (e * w, 18, w, getHeight() - 18).reduced (4, 0);
+                    auto row = r.removeFromBottom (72);
+                    graphs[e]->setBounds (r.withTrimmedBottom (4));
+                    layoutRow (row, { knobs[e * 6], knobs[e * 6 + 1], knobs[e * 6 + 2], knobs[e * 6 + 3], knobs[e * 6 + 4], knobs[e * 6 + 5] });
+                }
+            }
+            juce::OwnedArray<EnvelopeGraph> graphs;
+        };
+
+        struct LfoPage final : Panel
+        {
+            explicit LfoPage (CortexiaAudioProcessor& p) : Panel (p), editor (p)
+            {
+                addAndMakeVisible (editor);
+                addAndMakeVisible (shape);
+                shape.onClick = [this] { showShapes(); };
+                for (int l = 0; l < kNumMsegs; ++l)
+                {
+                    auto* b = select.add (new juce::TextButton ("LFO " + juce::String (l + 1)));
+                    b->setRadioGroupId (2);
+                    b->setClickingTogglesState (true);
+                    b->setColour (juce::TextButton::buttonOnColourId, colours::lfo);
+                    b->onClick = [this, l] { show (l); };
+                    addAndMakeVisible (b);
+                    const int o = l * (lfo2_rate - lfo1_rate);
+                    addKnob (lfo1_rate + o, "Rate", colours::lfo);
+                    addAndMakeVisible (sync.add (new ParamChoice (p, lfo1_sync + o)));
+                    addAndMakeVisible (mode.add (new ParamChoice (p, lfo1_mode + o)));
+                }
+                select[0]->setToggleState (true, juce::dontSendNotification);
+                show (0);
+            }
+
+            void show (int l)
+            {
+                editor.setIndex (l);
+                for (int i = 0; i < kNumMsegs; ++i)
+                {
+                    knobs[i]->setVisible (i == l);
+                    sync[i]->setVisible (i == l);
+                    mode[i]->setVisible (i == l);
+                }
+            }
+
+            void showShapes()
+            {
+                juce::PopupMenu menu;
+                const juce::StringArray names { "Sine", "Triangle", "Saw up", "Saw down", "Square", "Pluck", "Random steps" };
+                for (int i = 0; i < names.size(); ++i)
+                    menu.addItem (i + 1, names[i]);
+                menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (shape), [safe = juce::Component::SafePointer<LfoPage> (this)] (int r)
+                {
+                    if (safe == nullptr || r == 0)
+                        return;
+                    MsegShape s;
+                    switch (r)
+                    {
+                        case 1: s = MsegShape::sine(); break;
+                        case 2: s = MsegShape::triangle(); break;
+                        case 3: s = MsegShape::sawUp(); break;
+                        case 4: s = MsegShape::sawDown(); break;
+                        case 5: s = MsegShape::square(); break;
+                        case 6: s = MsegShape::pluck(); break;
+                        default:
+                            for (int i = 0; i < 8; ++i)
+                            {
+                                const float v = juce::Random::getSystemRandom().nextFloat();
+                                s.nodes.push_back ({ static_cast<float> (i) / 8.0f, v, 0.0f });
+                                s.nodes.push_back ({ static_cast<float> (i + 1) / 8.0f, v, 0.0f });
+                            }
+                            break;
+                    }
+                    safe->editor.setShape (std::move (s));
+                });
+            }
+
+            void paint (juce::Graphics& g) override
+            {
+                g.setColour (colours::dim);
+                g.setFont (font (12.5f));
+                g.drawText ("Sync", sync[0]->getBounds().translated (0, -17).withHeight (16), juce::Justification::centredLeft);
+                g.drawText ("Mode", mode[0]->getBounds().translated (0, -17).withHeight (16), juce::Justification::centredLeft);
+                g.drawText ("Double-click adds or removes a point. Drag a line to bend it. Shift snaps.",
+                            editor.getX(), 0, editor.getWidth(), 18, juce::Justification::centredLeft);
+            }
+
+            void resized() override
+            {
+                auto r = getLocalBounds();
+                auto left = r.removeFromLeft (84);
+                for (auto* b : select)
+                    b->setBounds (left.removeFromTop (left.getHeight() / (kNumMsegs - select.indexOf (b))).reduced (2, 4));
+                auto right = r.removeFromRight (130).withTrimmedLeft (10);
+                for (int l = 0; l < kNumMsegs; ++l)
+                {
+                    knobs[l]->setBounds (right.withHeight (78));
+                    sync[l]->setBounds (right.getX(), 96, right.getWidth(), 24);
+                    mode[l]->setBounds (right.getX(), 140, right.getWidth(), 24);
+                }
+                shape.setBounds (right.getX(), getHeight() - 28, right.getWidth(), 26);
+                editor.setBounds (r.withTrimmedTop (18).reduced (6, 0));
+            }
+
+            MsegEditor editor;
+            juce::TextButton shape { "Load shape" };
+            juce::OwnedArray<juce::TextButton> select;
+            juce::OwnedArray<ParamChoice> sync, mode;
+        };
+
+        // One row of the matrix, always mirroring its slot
+        struct MatrixRow final : juce::Component
+        {
+            MatrixRow (CortexiaAudioProcessor& p, int slotIndex) : processor (p), slot (slotIndex)
+            {
+                for (int s = 0; s < kNumModSources; ++s)
+                    source.addItem (sourceLabel (static_cast<ModSource> (s)), s + 1);
+                dest.addItem ("None", 1);
+                for (int d = 0; d < params::kCount; ++d)
+                    if (isModulatable (d))
+                        dest.addItem (def (d).name, d + 2);
+                source.setTitle ("Slot " + juce::String (slot + 1) + " source");
+                dest.setTitle ("Slot " + juce::String (slot + 1) + " destination");
+                depth.setTitle ("Slot " + juce::String (slot + 1) + " depth");
+                depth.setSliderStyle (juce::Slider::LinearHorizontal);
+                depth.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+                depth.setRange (-1.0, 1.0);
+                depth.setDoubleClickReturnValue (true, 0.0);
+                bipolar.setButtonText ("+/-");
+                bipolar.setClickingTogglesState (true);
+                bipolar.setTooltip ("Swing the source both ways around the knob");
+                bipolar.setColour (juce::TextButton::buttonOnColourId, colours::lfo);
+                clear.setTooltip ("Clear this slot");
+                source.onChange = dest.onChange = bipolar.onClick = [this] { write(); };
+                depth.onValueChange = [this] { write(); };
+                clear.onClick = [this] { processor.state.matrix.setSlot (slot, {}); refresh(); };
+                for (juce::Component* c : std::initializer_list<juce::Component*> { &source, &depth, &bipolar, &dest, &clear })
+                    addAndMakeVisible (c);
+                refresh();
+            }
+
+            void write()
+            {
+                processor.state.matrix.setSlot (slot, { static_cast<ModSource> (std::max (0, source.getSelectedId() - 1)), bipolar.getToggleState(),
+                                                        static_cast<std::int16_t> (dest.getSelectedId() - 2), static_cast<float> (depth.getValue()) });
+                refresh();
+            }
+
+            void refresh()
+            {
+                const auto s = processor.state.matrix.getSlot (slot);
+                source.setSelectedId (static_cast<int> (s.source) + 1, juce::dontSendNotification);
+                dest.setSelectedId (std::max (1, s.dest + 2), juce::dontSendNotification);
+                bipolar.setToggleState (s.bipolar, juce::dontSendNotification);
+                depth.setColour (juce::Slider::trackColourId, sourceColour (s.source));
+                if (! depth.isMouseButtonDown())
+                    depth.setValue (s.depth, juce::dontSendNotification);
+                if (const int percent = juce::roundToInt (s.depth * 100.0f); percent != shownPercent)
+                {
+                    shownPercent = percent;
+                    repaint();
+                }
+            }
+
+            void paint (juce::Graphics& g) override
+            {
+                g.setFont (font (12.5f));
+                g.setColour (colours::dim);
+                g.drawText (juce::String (slot + 1), 0, 0, 20, getHeight(), juce::Justification::centredRight);
+                g.drawText (juce::String (shownPercent) + "%", depth.getRight(), 0, 36, getHeight(), juce::Justification::centredRight);
+            }
+
+            void resized() override
+            {
+                auto r = getLocalBounds().reduced (0, 2).withTrimmedLeft (26);
+                source.setBounds (r.removeFromLeft (96));
+                clear.setBounds (r.removeFromRight (22));
+                r.removeFromRight (4);
+                dest.setBounds (r.removeFromRight (150));
+                r.removeFromRight (4);
+                bipolar.setBounds (r.removeFromRight (32));
+                r.removeFromRight (4);
+                depth.setBounds (r.withTrimmedRight (36).withTrimmedLeft (4));
+            }
+
+            CortexiaAudioProcessor& processor;
+            const int slot;
+            int shownPercent = -1000;
+            juce::ComboBox source, dest;
+            juce::Slider depth;
+            juce::TextButton bipolar, clear { "x" };
+        };
+
+        struct MatrixPage final : juce::Component, private juce::Timer
+        {
+            explicit MatrixPage (CortexiaAudioProcessor& p)
+            {
+                for (int i = 0; i < kMaxModSlots; ++i)
+                    list.addAndMakeVisible (rows.add (new MatrixRow (p, i)));
+                viewport.setViewedComponent (&list, false);
+                viewport.setScrollBarsShown (true, false);
+                addAndMakeVisible (viewport);
+                startTimerHz (10);
+            }
+            ~MatrixPage() override { stopTimer(); }
+            void timerCallback() override
+            {
+                if (isShowing())
+                    for (auto* r : rows)
+                        r->refresh();
+            }
+            void resized() override
+            {
+                viewport.setBounds (getLocalBounds());
+                const int w = (getWidth() - viewport.getScrollBarThickness()) / 2, h = 28;
+                list.setSize (w * 2, h * kMaxModSlots / 2);
+                for (int i = 0; i < kMaxModSlots; ++i)
+                    rows[i]->setBounds (juce::Rectangle<int> ((i % 2) * w, (i / 2) * h, w, h).reduced (6, 0));
+            }
+            juce::OwnedArray<MatrixRow> rows;
+            juce::Component list;
+            juce::Viewport viewport;
+        };
+
+        struct FxPage final : Panel
+        {
+            struct Module { ParamToggle* power; ParamChoice* choice; std::vector<ModKnob*> knobs; int width; };
+
+            explicit FxPage (CortexiaAudioProcessor& p) : Panel (p)
+            {
+                add ("Distortion", dist_enable, dist_mode, { { dist_drive, "Drive" }, { dist_mix, "Mix" } }, 2);
+                add ("OTT", ott_enable, -1, { { ott_depth, "Depth" }, { ott_time, "Time" }, { ott_gain, "Output" } }, 2);
+                add ("Chorus", chorus_enable, -1, { { chorus_rate, "Rate" }, { chorus_depth, "Depth" }, { chorus_mix, "Mix" } }, 2);
+                add ("Delay", delay_enable, delay_sync, { { delay_time, "Time" }, { delay_feedback, "Feedback" }, { delay_blur, "Blur" }, { delay_mix, "Mix" } }, 3);
+                add ("Reverb", reverb_enable, -1, { { reverb_size, "Size" }, { reverb_decay, "Decay" }, { reverb_damp, "Damping" }, { reverb_mix, "Mix" } }, 2);
+                add ("Limiter", limiter_enable, -1, { { limiter_ceiling, "Ceiling" }, { limiter_release, "Release" } }, 2);
+            }
+
+            void add (const char* name, int enable, int choice, std::initializer_list<std::pair<int, const char*>> list, int width)
+            {
+                Module m { powers.add (new ParamToggle (processor, enable, name, colours::filter)), nullptr, {}, width };
+                addAndMakeVisible (m.power);
+                if (choice >= 0)
+                {
+                    m.choice = choices.add (new ParamChoice (processor, choice));
+                    addAndMakeVisible (m.choice);
+                }
+                for (const auto& [param, label] : list)
+                    m.knobs.push_back (&addKnob (param, label, colours::filter));
+                modules.push_back (std::move (m));
+            }
+
+            void paint (juce::Graphics& g) override
+            {
+                g.setColour (colours::raised.withAlpha (0.55f));
+                for (const auto& b : boxes)
+                    g.fillRoundedRectangle (b.toFloat(), 5.0f);
+            }
+
+            void resized() override
+            {
+                boxes.clear();
+                int units = 0;
+                for (const auto& m : modules)
+                    units += m.width;
+                auto r = getLocalBounds();
+                const float unit = static_cast<float> (r.getWidth()) / static_cast<float> (units);
+                float x = 0.0f;
+                for (auto& m : modules)
+                {
+                    auto box = juce::Rectangle<float> (x, 0.0f, unit * static_cast<float> (m.width), static_cast<float> (r.getHeight())).toNearestInt().reduced (3, 0);
+                    x += unit * static_cast<float> (m.width);
+                    boxes.push_back (box);
+                    box.reduce (4, 4);
+                    m.power->setBounds (box.removeFromTop (24));
+                    auto grid = box;
+                    const int columns = m.width, rowHeight = grid.getHeight() / 2, colWidth = grid.getWidth() / columns;
+                    int cell = 0;
+                    const auto next = [&]
+                    {
+                        const juce::Rectangle<int> c (grid.getX() + (cell % columns) * colWidth, grid.getY() + (cell / columns) * rowHeight, colWidth, rowHeight);
+                        ++cell;
+                        return c;
+                    };
+                    if (m.choice != nullptr && columns == 2)
+                    {
+                        // Full-width selector on top, knobs beneath
+                        m.choice->setBounds (next().withWidth (grid.getWidth()).withSizeKeepingCentre (grid.getWidth() - 8, 24));
+                        ++cell;
+                    }
+                    else if (m.choice != nullptr)
+                        m.choice->setBounds (next().withSizeKeepingCentre (colWidth - 6, 24));
+                    for (auto* k : m.knobs)
+                        k->setBounds (next().reduced (1, 3));
+                }
+            }
+
+            std::vector<Module> modules;
+            std::vector<juce::Rectangle<int>> boxes;
+            juce::OwnedArray<ParamToggle> powers;
+            juce::OwnedArray<ParamChoice> choices;
+        };
+    }
+
+    DeckPanel::DeckPanel (CortexiaAudioProcessor& p) : Panel (p)
+    {
+        pages.add (new EnvelopePage (p));
+        pages.add (new LfoPage (p));
+        pages.add (new MatrixPage (p));
+        pages.add (new FxPage (p));
+        for (auto* page : pages)
+            addChildComponent (page);
+
+        const char* names[] { "Envelopes", "LFOs", "Matrix", "Effects" };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* b = tabs.add (new juce::TextButton (names[i]));
+            b->setRadioGroupId (3);
+            b->setClickingTogglesState (true);
+            b->onClick = [this, i] { showPage (i); };
+            addAndMakeVisible (b);
+        }
+        for (auto s : { ModSource::Env1, ModSource::Env2, ModSource::Env3, ModSource::Lfo1, ModSource::Lfo2, ModSource::Lfo3, ModSource::Lfo4,
+                        ModSource::Velocity, ModSource::ModWheel, ModSource::Aftertouch })
+            addAndMakeVisible (pills.add (new ModSourcePill (s)));
+        showPage (0);
+    }
+
+    void DeckPanel::showPage (int index)
+    {
+        tabs[index]->setToggleState (true, juce::dontSendNotification);
+        for (int i = 0; i < pages.size(); ++i)
+            pages[i]->setVisible (i == index);
+    }
+
+    void DeckPanel::resized()
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto top = r.removeFromTop (24);
+        for (auto* t : tabs)
+        {
+            t->setBounds (top.removeFromLeft (74));
+            top.removeFromLeft (3);
+        }
+        top.removeFromLeft (14);
+        const int w = top.getWidth() / pills.size();
+        for (auto* p : pills)
+            p->setBounds (top.removeFromLeft (w).reduced (2, 2));
+        r.removeFromTop (8);
+        for (auto* page : pages)
+            page->setBounds (r);
+    }
+}

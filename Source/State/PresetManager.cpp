@@ -76,6 +76,8 @@ namespace cortexia
         return juce::Result::ok();
     }
 
+    juce::String PresetManager::getCategory (int) const { return {}; }
+
     int PresetManager::getNumFactoryPresets() const noexcept { return 1; }
 
     juce::StringArray PresetManager::getPresetNames() const

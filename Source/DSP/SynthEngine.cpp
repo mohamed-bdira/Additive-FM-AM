@@ -71,6 +71,57 @@ namespace cortexia
         masterParams = ctx.params;
         ctx.mods.apply (masterSources, masterParams);
         fx.process (left, right, numSamples, masterParams, ctx.bpm);
+        captureVisuals (left, right, numSamples);
+    }
+
+    void SynthEngine::captureVisuals (const float* left, const float* right, int numSamples) noexcept
+    {
+        constexpr int mask = 8191;
+        for (int i = 0; i < numSamples; ++i)
+            scope[static_cast<size_t> ((scopeWrite + i) & mask)] = 0.5f * (left[i] + right[i]);
+        scopeWrite = (scopeWrite + numSamples) & mask;
+
+        samplesToSnapshot -= numSamples;
+        if (samplesToSnapshot > 0)
+            return;
+        samplesToSnapshot = static_cast<int> (ctx.sampleRate / 60.0);
+
+        const auto* lead = voices.getLeadVoice();
+        const bool sounding = lead != nullptr && lead->isActive();
+        const float f0 = sounding ? std::max (lead->getFrequency(), 1.0f) : 110.0f;
+        const float period = std::clamp (static_cast<float> (ctx.sampleRate) / f0, 8.0f, 2000.0f);
+
+        // Start at the steepest rising zero crossing of one period, so the trace stands still.
+        const int span = static_cast<int> (2.0f * period) + 2;
+        const int search = static_cast<int> (period) + 1;
+        int start = (scopeWrite - span - search) & mask;
+        float steepest = 0.0f;
+        for (int i = 0; i < search; ++i)
+        {
+            const int at = (scopeWrite - span - search + i) & mask;
+            const float a = scope[static_cast<size_t> (at)], b = scope[static_cast<size_t> ((at + 1) & mask)];
+            if (a <= 0.0f && b > 0.0f && b - a > steepest)
+            {
+                steepest = b - a;
+                start = at;
+            }
+        }
+
+        const float step = 2.0f * period / static_cast<float> (snapshot.timeWaveform.size() - 1);
+        for (size_t i = 0; i < snapshot.timeWaveform.size(); ++i)
+        {
+            const float x = static_cast<float> (i) * step;
+            const int k = static_cast<int> (x);
+            snapshot.timeWaveform[i] = math::lerp (scope[static_cast<size_t> ((start + k) & mask)],
+                                                   scope[static_cast<size_t> ((start + k + 1) & mask)], x - static_cast<float> (k));
+        }
+
+        const float level = sounding ? lead->getLevel() : 0.0f;
+        for (size_t i = 0; i < snapshot.partialMags.size(); ++i)
+            snapshot.partialMags[i] = sounding ? lead->getPartialMags()[i] * level : 0.0f;
+        snapshot.activeVoices = voices.getNumActiveVoices();
+        snapshot.cpuLoadPercent = cpuLoad;
+        visuals.push (snapshot);
     }
 
     void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, double bpm) noexcept
