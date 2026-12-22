@@ -74,6 +74,8 @@ struct RealtimeTests final : juce::UnitTest
                 if (b % 5 == 3)  midi.addEvent (juce::MidiMessage::noteOff (1, 30 + (b - 3) % 60), 5);
                 if (b % 7 == 0)  midi.addEvent (juce::MidiMessage::pitchWheel (1, b * 20 % 16383), 10);
                 if (b == 100)    p.state.loadFactoryWavetable (3);
+                if (b == 150)    setParam (p, params::arp_enable, 1.0f);
+                if (b == 250)    setParam (p, params::arp_enable, 0.0f);
                 if (b == 200)    setParam (p, params::oversampling, 2.0f);
                 if (b == 300)    setParam (p, params::engA_partials, 16.0f);
                 if (b == 400)    setParam (p, params::engA_partials, 300.0f);

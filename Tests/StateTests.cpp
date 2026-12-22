@@ -38,6 +38,8 @@ struct StateTests final : juce::UnitTest
             set (a, params::polyphony, 5.0f);
             a.state.setPartial (100, 0.77f);
             a.state.setMorphPartial (200, 0.44f);
+            a.state.setArpLevel (2, 0.0f);
+            a.state.setArpTranspose (15, -11);
             a.state.setCurvePoint (40, 1.5f);
             a.state.setMseg (2, { { { 0.0f, 0.25f, 0.5f }, { 0.3f, 1.0f, -0.5f }, { 1.0f, 0.1f, 0.0f } } });
             const ModSlot slot { ModSource::Lfo2, true, static_cast<std::int16_t> (params::engB_wt_pos), -0.35f };
@@ -56,6 +58,8 @@ struct StateTests final : juce::UnitTest
             expectWithinAbsoluteError (get (b, params::flt1_res), 0.15f, 1.0e-4f);
             expectEquals (b.state.partialAmps[100].load(), 0.77f);
             expectEquals (b.state.morphAmps[200].load(), 0.44f);
+            expectEquals (b.state.arpLevels[2].load(), 0.0f);
+            expectEquals (b.state.arpTransposes[15].load(), -11);
             expectEquals (b.state.spectralCurve[40].load(), 1.5f);
             expect (b.state.getMseg (2).nodes == a.state.getMseg (2).nodes);
             expect (b.state.matrix.getSlot (31) == slot);

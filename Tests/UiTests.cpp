@@ -46,11 +46,13 @@ struct UiTests final : juce::UnitTest
             p.state.matrix.setSlot (21, { ModSource::Lfo1, true, params::engB_wt_pos, 0.2f });
             p.state.matrix.setSlot (22, { ModSource::Macro1, false, params::engB_warp_amt, 0.5f });
 
+            for (int i : { 2, 5, 11 }) p.state.setArpLevel (i, 0.0f);
+            for (int i : { 3, 8, 14 }) { p.state.setArpLevel (i, 0.6f); p.state.setArpTranspose (i, i == 8 ? -5 : 7); }
             std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
             expect (editor != nullptr);
             render (p, 48000, { on (0, 40), on (0, 47), on (0, 52) }, 48000.0, 800, [&] (int) { editor->getVisualizer().update(); });
-            const char* names[] { "envelopes", "lfos", "matrix", "effects" };
-            for (int page = 0; page < 4; ++page)
+            const char* names[] { "envelopes", "lfos", "matrix", "effects", "arp" };
+            for (int page = 0; page < 5; ++page)
             {
                 editor->getDeck().showPage (page);
                 snapshot (*editor, names[page]);

@@ -8,6 +8,7 @@ namespace cortexia
 
     int Randomizer::sectionOf (int p) noexcept
     {
+        if (p >= arp_enable && p <= arp_hold)                 return Arpeggio;
         if (p >= engA_enable && p <= engA_unison_wid)         return Additive;
         if (p >= engB_enable && p <= split_freq)              return Wavetable;
         if (p >= flt1_enable && p <= flt2_mix)                return Filters;
@@ -70,6 +71,17 @@ namespace cortexia
             const bool a = free (Additive);
             next[a ? engA_enable : engB_enable] = 1.0f;
             next[a ? engA_level : engB_level] = 0.7f;
+        }
+
+        if (free (Arpeggio) && random.nextFloat() < amount)
+        {
+            const auto& steps = donors[Arpeggio]->steps;
+            for (int i = 0; i < kArpSteps; ++i)
+            {
+                const auto step = i < static_cast<int> (steps.size()) ? steps[static_cast<size_t> (i)] : factory::Step { 1.0f };
+                state.setArpLevel (i, step.level);
+                state.setArpTranspose (i, step.transpose);
+            }
         }
 
         if (free (Additive))

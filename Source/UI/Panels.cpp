@@ -1,4 +1,5 @@
 #include "Panels.h"
+#include "StepEditor.h"
 #include "DSP/Engines/FactoryWavetables.h"
 
 namespace cortexia::ui
@@ -154,7 +155,7 @@ namespace cortexia::ui
             b->onClick = [this, b, s] { processor.randomizer.locked[s] = b->getToggleState(); };
             addAndMakeVisible (b);
         }
-        setSize (220, 320);
+        setSize (220, 346);
     }
 
     void RandomizePanel::paint (juce::Graphics& g)
@@ -889,6 +890,51 @@ namespace cortexia::ui
             juce::OwnedArray<ParamChoice> sync, mode;
         };
 
+        struct ArpPage final : Panel
+        {
+            explicit ArpPage (CortexiaAudioProcessor& p) : Panel (p), power (p, arp_enable, "Arpeggiator", colours::filter), hold (p, arp_hold, "Hold", colours::filter),
+                                                           mode (p, arp_mode), rate (p, arp_rate), editor (p)
+            {
+                addKnob (arp_octaves, "Octaves", colours::filter);
+                addKnob (arp_gate, "Gate", colours::filter);
+                addKnob (arp_swing, "Swing", colours::filter);
+                addKnob (arp_steps, "Steps", colours::filter);
+                hold.setTooltip ("Keep playing after the keys are released. The sustain pedal does the same.");
+                for (auto* c : std::initializer_list<juce::Component*> { &power, &hold, &mode, &rate, &editor })
+                    addAndMakeVisible (c);
+            }
+
+            void paint (juce::Graphics& g) override
+            {
+                g.setColour (colours::dim);
+                g.setFont (font (12.5f));
+                g.drawText ("Order", mode.getBounds().translated (0, -17).withHeight (16), juce::Justification::centredLeft);
+                g.drawText ("Rate", rate.getBounds().translated (0, -17).withHeight (16), juce::Justification::centredLeft);
+                g.drawText ("Level per step, 0 rests. Below: transpose in semitones. Double-click resets a step.", editor.getX(), 0, editor.getWidth(), 18, juce::Justification::centredLeft);
+            }
+
+            void resized() override
+            {
+                auto r = getLocalBounds();
+                auto left = r.removeFromLeft (250);
+                auto top = left.removeFromTop (28);
+                hold.setBounds (top.removeFromRight (90));
+                power.setBounds (top);
+                left.removeFromTop (20);
+                auto row = left.removeFromTop (26);
+                mode.setBounds (row.removeFromLeft (140));
+                row.removeFromLeft (8);
+                rate.setBounds (row.withTrimmedRight (8));
+                left.removeFromTop (10);
+                layoutRow (left.removeFromTop (std::min (92, left.getHeight())), { knobs[0], knobs[1], knobs[2], knobs[3] });
+                editor.setBounds (r.withTrimmedTop (18).withTrimmedLeft (10));
+            }
+
+            ParamToggle power, hold;
+            ParamChoice mode, rate;
+            StepEditor editor;
+        };
+
         // One row of the matrix, always mirroring its slot
         struct MatrixRow final : juce::Component
         {
@@ -1089,11 +1135,12 @@ namespace cortexia::ui
         pages.add (new LfoPage (p));
         pages.add (new MatrixPage (p));
         pages.add (new FxPage (p));
+        pages.add (new ArpPage (p));
         for (auto* page : pages)
             addChildComponent (page);
 
-        const char* names[] { "Envelopes", "LFOs", "Matrix", "Effects" };
-        for (int i = 0; i < 4; ++i)
+        const char* names[] { "Envelopes", "LFOs", "Matrix", "Effects", "Arp" };
+        for (int i = 0; i < pages.size(); ++i)
         {
             auto* b = tabs.add (new juce::TextButton (names[i]));
             b->setRadioGroupId (3);
@@ -1120,7 +1167,7 @@ namespace cortexia::ui
         auto top = r.removeFromTop (24);
         for (auto* t : tabs)
         {
-            t->setBounds (top.removeFromLeft (74));
+            t->setBounds (top.removeFromLeft (t == tabs.getLast() ? 44 : 70));
             top.removeFromLeft (3);
         }
         top.removeFromLeft (14);

@@ -59,6 +59,7 @@ public:
     bool popVisuals (cortexia::VisualSnapshot& dest) noexcept { return engine.visuals.popLatest (dest); }
     void panic() noexcept { engine.panic(); }
     int getNumActiveVoices() const noexcept { return engine.getNumActiveVoices(); }
+    int getArpStep() const noexcept { return engine.getArpStep(); }     // -1 while nothing runs
 
 private:
     void timerCallback() override;

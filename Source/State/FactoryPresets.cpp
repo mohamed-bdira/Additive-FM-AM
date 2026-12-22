@@ -39,7 +39,8 @@ namespace cortexia::factory
                                          { 0.75f, 0.45f, 0.0f }, { 0.75f, 0.7f, 0.0f }, { 1.0f, 0.7f, 0.0f } } }; }
 
         // Sync choices, by position in CTX_SYNC_LIST
-        constexpr float k1Bar = 4, kHalf = 5, kQuarter = 6, kEighth = 7, kSixteenth = 8, kEighthT = 12, kEighthD = 15;
+        constexpr float k4Bars = 2, k2Bars = 3, k1Bar = 4, kHalf = 5, kQuarter = 6, kEighth = 7, kSixteenth = 8, kEighthT = 12, kEighthD = 15;
+        constexpr float kArpUp = 0, kArpUpDown = 2, kArpAsPlayed = 3, kArpRandom = 4, kArpChord = 5, kArpSixteenthT = 6;
         constexpr float kPM = 1, kFM = 2, kAM = 3, kRM = 4, kSync = 5;
 
         std::vector<Preset> build()
@@ -466,6 +467,43 @@ namespace cortexia::factory
                     { delay_feedback, 0.65f }, { delay_blur, 0.7f }, { delay_mix, 0.35f }, { reverb_enable, 1 }, { reverb_decay, 9 }, { reverb_mix, 0.4f } },
                   { { S::Lfo1, engA_morph, 0.9f }, { S::Lfo2, engA_prism, 0.05f, true } },
                   { { "Darken", { { flt1_cutoff, -0.35f } } }, { "Freeze", { { engA_morph, 0.8f } } }, { "Prism", { { engA_prism, 0.4f } } }, { "Echo", { { delay_mix, 0.4f } } } }, steps, comb },
+
+                //-------------------------------------------------------------------------- Arp
+                { "Synapse Runner", "Arp", "Basic Shapes", nullptr,
+                  { { arp_enable, 1 }, { arp_mode, kArpUp }, { arp_octaves, 2 }, { arp_gate, 0.45f }, { master_gain, -4 }, { engA_partials, 96 }, { engB_level, 0.5f }, { engB_octave, 1 }, { flt1_cutoff, 1400 }, { flt1_res, 0.3f }, { env1_s, 0.4f }, { env1_r, 160 },
+                    { env2_a, 1 }, { env2_d, 180 }, { lfo1_sync, k4Bars }, { delay_enable, 1 }, { delay_sync, kEighthD }, { delay_mix, 0.25f }, { reverb_enable, 1 }, { reverb_mix, 0.2f } },
+                  { { S::Env2, flt1_cutoff, 0.3f }, { S::Lfo1, flt1_cutoff, 0.15f, true } },
+                  { { "Open", { { flt1_cutoff, 0.3f } } }, { "Pluck", { { env1_s, -0.4f }, { env2_d, -0.15f } } }, { "Echo", { { delay_mix, 0.4f } } }, { "Space", { { reverb_mix, 0.45f } } } }, nullptr, nullptr, {} },
+                { "Broken Circuit", "Arp", "FM Growl", hollow,
+                  { { arp_enable, 1 }, { arp_mode, kArpRandom }, { arp_octaves, 3 }, { arp_gate, 0.3f }, { arp_swing, 0.3f }, { master_gain, 3 }, { engA_partials, 60 }, { engB_warp_mode, kFM }, { engB_warp_amt, 0.2f }, { env1_d, 140 }, { env1_s, 0.15f }, { env1_r, 120 },
+                    { env2_a, 1 }, { env2_d, 90 }, { flt1_cutoff, 4500 }, { delay_enable, 1 }, { delay_sync, kSixteenth }, { delay_mix, 0.2f }, { delay_feedback, 0.5f } },
+                  { { S::Env2, engB_warp_amt, 0.35f }, { S::Velocity, flt1_cutoff, 0.2f } },
+                  { { "Darken", { { flt1_cutoff, -0.4f } } }, { "Short out", { { engB_warp_amt, 0.6f } } }, { "Longer", { { env1_s, 0.6f } } }, { "Echo", { { delay_mix, 0.45f } } } }, nullptr, nullptr,
+                  { { 1 }, { 0.5f }, { 0 }, { 0.8f }, { 0.4f }, { 1, 12 }, { 0 }, { 0.6f }, { 1 }, { 0 }, { 0.5f }, { 0.9f }, { 0 }, { 0.5f }, { 1, 7 }, { 0.4f } } },
+                { "Octave Driver", "Arp", "Sync Saw", nullptr,
+                  { { arp_enable, 1 }, { arp_mode, kArpAsPlayed }, { arp_gate, 0.55f }, { arp_steps, 8 }, { polyphony, 1 }, { master_gain, -4 }, { engA_octave, -1 }, { engA_partials, 80 }, { engB_octave, -1 }, { engB_level, 0.6f }, { flt1_cutoff, 700 }, { flt1_res, 0.35f },
+                    { flt1_drive, 8 }, { env1_r, 60 }, { env2_a, 1 }, { env2_d, 160 }, { reverb_enable, 1 }, { reverb_mix, 0 } },
+                  { { S::Env2, flt1_cutoff, 0.35f } },
+                  { { "Open", { { flt1_cutoff, 0.35f } } }, { "Sync", { { engB_wt_pos, 0.8f } } }, { "Drive", { { flt1_drive, 0.6f } } }, { "Space", { { reverb_mix, 0.35f } } } }, nullptr, nullptr,
+                  { { 1 }, { 0.7f, 12 }, { 0.8f }, { 0.7f, 12 }, { 1 }, { 0.7f, 12 }, { 0.8f, -5 }, { 0.9f, 7 } } },
+                { "Liquid Acid", "Arp", "Basic Shapes", bright,
+                  { { arp_enable, 1 }, { arp_mode, kArpUpDown }, { arp_octaves, 2 }, { arp_gate, 1 }, { arp_steps, 12 }, { polyphony, 1 }, { glide_time, 45 }, { master_gain, -4 }, { engA_octave, -1 }, { engA_partials, 120 }, { engB_enable, 0 }, { flt1_cutoff, 420 },
+                    { flt1_res, 0.72f }, { flt1_drive, 9 }, { lfo1_sync, k2Bars }, { delay_enable, 1 }, { delay_sync, kEighthD }, { delay_mix, 0.15f } },
+                  { { S::Lfo1, flt1_cutoff, 0.4f }, { S::Velocity, flt1_cutoff, 0.15f } },
+                  { { "Open", { { flt1_cutoff, 0.35f } } }, { "Squelch", { { flt1_res, 0.2f } } }, { "Drive", { { flt1_drive, 0.6f } } }, { "Echo", { { delay_mix, 0.4f } } } }, nullptr, nullptr,
+                  { { 1 }, { 0.5f }, { 1, 12 }, { 0.6f }, { 0 }, { 0.9f }, { 0.5f }, { 1, 3 }, { 0.6f }, { 0 }, { 1, 12 }, { 0.5f } } },
+                { "Glass Rain", "Arp", "Digital Comb", bells,
+                  { { arp_enable, 1 }, { arp_mode, kArpRandom }, { arp_rate, kArpSixteenthT }, { arp_octaves, 3 }, { arp_gate, 0.2f }, { master_gain, 0 }, { engA_octave, 1 }, { engA_partials, 64 }, { engB_enable, 0 }, { env1_d, 500 }, { env1_s, 0 }, { env1_r, 900 },
+                    { polyphony, 16 }, { delay_enable, 1 }, { delay_sync, kQuarter }, { delay_blur, 0.8f }, { delay_mix, 0.3f }, { reverb_enable, 1 }, { reverb_decay, 7 }, { reverb_mix, 0.4f } },
+                  { { S::Velocity, engA_level, 0.2f } },
+                  { { "Darken", { { flt1_cutoff, -0.27f } } }, { "Shatter", { { engA_prism, 0.35f } } }, { "Blur", { { engA_blur, 0.8f } } }, { "Space", { { reverb_mix, 0.45f } } } }, nullptr, nullptr,
+                  { { 1 }, { 0.4f }, { 0.7f }, { 0 }, { 0.8f }, { 0.3f }, { 1 }, { 0.5f }, { 0 }, { 0.6f }, { 0.9f }, { 0.3f }, { 0.7f }, { 0 }, { 0.8f }, { 0.4f } } },
+                { "Chord Relay", "Arp", "Harmonic Sweep", organ,
+                  { { arp_enable, 1 }, { arp_mode, kArpChord }, { arp_gate, 0.4f }, { arp_swing, 0.15f }, { master_gain, -6 }, { engA_partials, 100 }, { engA_unison_v, 4 }, { engA_unison_det, 0.15f }, { engB_level, 0.4f }, { engB_wt_pos, 0.4f }, { flt1_cutoff, 3500 },
+                    { env1_r, 180 }, { env2_a, 1 }, { env2_d, 200 }, { chorus_enable, 1 }, { chorus_mix, 0.3f }, { reverb_enable, 1 }, { reverb_mix, 0.25f } },
+                  { { S::Env2, flt1_cutoff, 0.2f } },
+                  { { "Darken", { { flt1_cutoff, -0.4f } } }, { "Sweep", { { engB_wt_pos, 0.6f } } }, { "Chorus", { { chorus_mix, 0.6f } } }, { "Space", { { reverb_mix, 0.45f } } } }, nullptr, nullptr,
+                  { { 1 }, { 0 }, { 0 }, { 0.7f }, { 0 }, { 0 }, { 0.9f }, { 0 }, { 0 }, { 0.6f }, { 0 }, { 0 }, { 1 }, { 0 }, { 0.7f }, { 0 } } },
             };
         }
     }
@@ -506,6 +544,12 @@ namespace cortexia::factory
             state.loadFactoryWavetable (wavetables::indexOf (preset.wavetable));
         if (preset.lfo1 != nullptr)
             state.setMseg (0, preset.lfo1());
+
+        for (size_t i = 0; i < preset.steps.size(); ++i)
+        {
+            state.setArpLevel (static_cast<int> (i), preset.steps[i].level);
+            state.setArpTranspose (static_cast<int> (i), preset.steps[i].transpose);
+        }
 
         applyModulation (preset, state);
         ++state.revision;

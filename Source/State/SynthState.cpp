@@ -12,7 +12,7 @@ namespace cortexia
         {
             juce::MemoryOutputStream raw;
             for (const auto& v : values)
-                raw.writeFloat (v);
+                raw.writeFloat (static_cast<float> (v));
             return juce::Base64::toBase64 (raw.getData(), raw.getDataSize());
         }
 
@@ -46,6 +46,16 @@ namespace cortexia
     void SynthState::setCurvePoint (int index, float gain) noexcept
     {
         spectralCurve[static_cast<size_t> (index)].store (std::clamp (gain, 0.0f, 2.0f), std::memory_order_relaxed);
+    }
+
+    void SynthState::setArpLevel (int step, float level) noexcept
+    {
+        arpLevels[static_cast<size_t> (step)].store (std::clamp (level, 0.0f, 1.0f), std::memory_order_relaxed);
+    }
+
+    void SynthState::setArpTranspose (int step, int semitones) noexcept
+    {
+        arpTransposes[static_cast<size_t> (step)].store (std::clamp (semitones, -12, 12), std::memory_order_relaxed);
     }
 
     MsegShape SynthState::getMseg (int index) const
@@ -169,6 +179,11 @@ namespace cortexia
         }
         for (int i = 0; i < kSpectralCurveSize; ++i)
             setCurvePoint (i, 1.0f);
+        for (int i = 0; i < kArpSteps; ++i)
+        {
+            setArpLevel (i, 1.0f);
+            setArpTranspose (i, 0);
+        }
         matrix.clear();
         for (int m = 0; m < kNumMacros; ++m)
             setMacroName (m, {});
@@ -190,6 +205,11 @@ namespace cortexia
         }
         for (size_t i = 0; i < s.curve.size(); ++i)
             s.curve[i] = spectralCurve[i].load (std::memory_order_relaxed);
+        for (size_t i = 0; i < s.arpLevels.size(); ++i)
+        {
+            s.arpLevels[i] = arpLevels[i].load (std::memory_order_relaxed);
+            s.arpTransposes[i] = arpTransposes[i].load (std::memory_order_relaxed);
+        }
         for (int i = 0; i < kMaxModSlots; ++i)
             s.mods[static_cast<size_t> (i)] = matrix.getSlot (i);
         const juce::ScopedLock sl (editLock);
@@ -211,6 +231,13 @@ namespace cortexia
         for (size_t i = 0; i < to.curve.size(); ++i)
             if (! juce::exactlyEqual (from.curve[i], to.curve[i]))
                 setCurvePoint (static_cast<int> (i), to.curve[i]);
+        for (size_t i = 0; i < to.arpLevels.size(); ++i)
+        {
+            if (! juce::exactlyEqual (from.arpLevels[i], to.arpLevels[i]))
+                setArpLevel (static_cast<int> (i), to.arpLevels[i]);
+            if (from.arpTransposes[i] != to.arpTransposes[i])
+                setArpTranspose (static_cast<int> (i), to.arpTransposes[i]);
+        }
         for (size_t i = 0; i < to.mods.size(); ++i)
             if (! (from.mods[i] == to.mods[i]))
                 matrix.setSlot (static_cast<int> (i), to.mods[i]);
@@ -235,6 +262,7 @@ namespace cortexia
         if (a.partials != b.partials)                 parts.add ("Partials");
         if (a.morph != b.morph)                       parts.add ("Morph target");
         if (a.curve != b.curve)                       parts.add ("Filter curve");
+        if (a.arpLevels != b.arpLevels || a.arpTransposes != b.arpTransposes) parts.add ("Arpeggiator steps");
         if (! (a.mods == b.mods))                     parts.add ("Modulation");
         for (size_t i = 0; i < a.msegs.size(); ++i)
             if (! (a.msegs[i].nodes == b.msegs[i].nodes))
@@ -286,6 +314,10 @@ namespace cortexia
                 e->setAttribute ("index", m);
                 e->setAttribute ("name", name);
             }
+
+        auto* arp = xml->createNewChildElement ("ArpSteps");
+        arp->setAttribute ("transpose", encodeFloats (arpTransposes));
+        arp->addTextElement (encodeFloats (arpLevels));
 
         auto* mods = xml->createNewChildElement ("ModMatrix");
         for (int i = 0; i < kMaxModSlots; ++i)
@@ -357,6 +389,16 @@ namespace cortexia
         for (auto* e : xml->getChildWithTagNameIterator ("Macro"))
             if (const int index = e->getIntAttribute ("index", -1); juce::isPositiveAndBelow (index, kNumMacros))
                 setMacroName (index, e->getStringAttribute ("name"));
+
+        if (auto* e = xml->getChildByName ("ArpSteps"))
+        {
+            if (decodeFloats (e->getAllSubText(), values))
+                for (int i = 0; i < kArpSteps && i < static_cast<int> (values.size()); ++i)
+                    setArpLevel (i, values[static_cast<size_t> (i)]);
+            if (decodeFloats (e->getStringAttribute ("transpose"), values))
+                for (int i = 0; i < kArpSteps && i < static_cast<int> (values.size()); ++i)
+                    setArpTranspose (i, static_cast<int> (std::clamp (values[static_cast<size_t> (i)], -12.0f, 12.0f)));
+        }
 
         if (auto* mods = xml->getChildByName ("ModMatrix"))
             for (auto* e : mods->getChildWithTagNameIterator ("Slot"))

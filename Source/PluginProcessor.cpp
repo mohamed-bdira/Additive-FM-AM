@@ -42,16 +42,21 @@ void CortexiaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const juce::AudioProcessLoadMeasurer::ScopedTimer timer (loadMeasurer, buffer.getNumSamples());
 
     double bpm = 120.0;
+    std::optional<double> ppq;
     if (auto* head = getPlayHead())
         if (const auto pos = head->getPosition())
+        {
             bpm = pos->getBpm().orFallback (120.0);
+            if (const auto beats = pos->getPpqPosition(); pos->getIsPlaying() && beats.hasValue())
+                ppq = *beats;
+        }
 
     uiMidiFifo.read (uiMidiFifo.getNumReady()).forEach ([this] (int i)
     {
         engine.handleMidiNow (uiMidi[static_cast<size_t> (i)].data(), 3);
     });
     engine.setCpuLoad (static_cast<float> (loadMeasurer.getLoadAsPercentage()));
-    engine.process (buffer, midi, juce::jlimit (20.0, 999.0, bpm));
+    engine.process (buffer, midi, juce::jlimit (20.0, 999.0, bpm), ppq);
 }
 
 void CortexiaAudioProcessor::playFromUi (const juce::MidiMessage& m) noexcept

@@ -82,6 +82,8 @@ struct HistoryTests final : juce::UnitTest
             const std::vector<std::function<void()>> edits {
                 [&] { p.state.setPartial (5, 0.9f); },
                 [&] { p.state.setMorphPartial (7, 0.6f); },
+                [&] { p.state.setArpLevel (3, 0.0f); },
+                [&] { p.state.setArpTranspose (6, -7); },
                 [&] { p.state.setCurvePoint (20, 0.1f); },
                 [&] { p.state.setMseg (1, MsegShape::pluck()); },
                 [&] { p.state.matrix.setSlot (3, { ModSource::Lfo1, true, params::flt1_cutoff, 0.4f }); },

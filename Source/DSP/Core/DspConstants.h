@@ -22,6 +22,7 @@ namespace cortexia
     static constexpr int kNumMsegs = 4;
     static constexpr int kNumEnvelopes = 3;
     static constexpr int kNumMacros = 8;
+    inline constexpr int kArpSteps = 16;
     static constexpr int kSpectralCurveSize = 256;     // Points in the spectral filter curve
     static constexpr int kMsegLutSize = 1024;
 

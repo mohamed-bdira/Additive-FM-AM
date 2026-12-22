@@ -10,9 +10,9 @@ namespace cortexia
     class Randomizer
     {
     public:
-        enum Section { Additive, Wavetable, Filters, Envelopes, Lfos, Modulation, Effects, kNumSections };
+        enum Section { Arpeggio, Additive, Wavetable, Filters, Envelopes, Lfos, Modulation, Effects, kNumSections };
         static constexpr std::array<const char*, kNumSections> kSectionNames {
-            "Additive", "Wavetable", "Filters", "Envelopes", "LFOs", "Modulation and macros", "Effects" };
+            "Arpeggiator", "Additive", "Wavetable", "Filters", "Envelopes", "LFOs", "Modulation and macros", "Effects" };
 
         // -1 for parameters that are never touched: polyphony, quality, MPE, bend range, glide, the
         // limiter and the macro knobs.
