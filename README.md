@@ -6,6 +6,7 @@ Two engines play every note together and can modulate each other at audio rate:
 - **Engine A, additive.** Up to 512 partials per voice. The first 16 come from a SIMD
   oscillator bank, the rest from an inverse-FFT spectral engine locked to it in phase.
   Prism (inharmonic stretch), odd/even balance, blur, spectral unison and a drawable filter curve.
+  Drop in a recorded note and its partials are read into the engine.
 - **Engine B, wavetable and FM.** Ten factory tables or your own WAV files, with PM, FM, AM,
   RM and hard sync, eight-voice unison and 1x/2x/4x oversampling.
 
@@ -47,7 +48,7 @@ plugin folder. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD 
 ## Tests
 
 `CortexiaTests` runs everything. Name one or more categories to run only those: `state`, `voice`,
-`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `realtime`. The UI tests need a
+`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `analysis`, `realtime`. The UI tests need a
 display, or `xvfb-run` on Linux.
 
 `CortexiaTests bench` measures CPU load per audio block.

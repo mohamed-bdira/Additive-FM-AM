@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "State/HarmonicAnalysis.h"
 
 CortexiaAudioProcessor::CortexiaAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -123,6 +125,63 @@ void CortexiaAudioProcessor::captureEngineB()
     for (int k = 0; k < kMaxPartials; ++k)
         state.setPartial (k, cycle[static_cast<size_t> (k + 1)] / peak);
     ++state.revision;
+}
+
+juce::Result CortexiaAudioProcessor::importSpectrum (const juce::File& file, juce::String& message)
+{
+    using namespace cortexia;
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr)
+        return juce::Result::fail (file.getFileName() + " is not a readable audio file.");
+
+    // Twenty seconds hold the loudest moment of any single note.
+    const int length = static_cast<int> (std::min (reader->lengthInSamples, static_cast<juce::int64> (reader->sampleRate * 20.0)));
+    const int channels = static_cast<int> (std::min (2u, reader->numChannels));
+    if (length <= 0 || channels <= 0)
+        return juce::Result::fail (file.getFileName() + " is empty.");
+    juce::AudioBuffer<float> audio (channels, length);
+    if (! reader->read (&audio, 0, length, 0, true, channels > 1))
+        return juce::Result::fail (file.getFileName() + " could not be read.");
+    if (channels > 1)
+        audio.addFrom (0, 0, audio, 1, 0, length);
+    for (int i = 0; i < length; ++i)
+        if (! math::isFinite (audio.getSample (0, i)))
+            audio.setSample (0, i, 0.0f);
+
+    const auto spectrum = analyseHarmonics (audio.getReadPointer (0), length, reader->sampleRate);
+    if (spectrum.count == 0)
+        return juce::Result::fail (file.getFileName() + " is silent or too short. Use a note of at least 50 ms.");
+
+    history.perform ("Spectrum from " + file.getFileName(), [&]
+    {
+        const auto set = [this] (int index, float value)
+        {
+            auto* p = apvts.getParameter (params::def (index).id);
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+        };
+        for (int k = 0; k < kMaxPartials; ++k)
+            state.setPartial (k, spectrum.amps[static_cast<size_t> (k)]);
+        for (int i = 0; i < kSpectralCurveSize; ++i)
+            state.setCurvePoint (i, 1.0f);
+        // Anything that bends the partials would hide what was just read.
+        set (params::engA_enable, 1.0f);
+        set (params::engA_partials, static_cast<float> (std::max (16, spectrum.count)));
+        set (params::engA_odd_even, 0.0f);
+        set (params::engA_prism, 0.0f);
+        set (params::engA_blur, 0.0f);
+        ++state.revision;
+    });
+
+    if (spectrum.pitched)
+    {
+        const int note = juce::jlimit (0, 127, juce::roundToInt (69.0f + 12.0f * std::log2 (spectrum.fundamental / 440.0f)));
+        message = "Read as " + juce::MidiMessage::getMidiNoteName (note, true, true, 4) + ", " + juce::String (spectrum.fundamental, 1) + " Hz, " + juce::String (spectrum.count) + " partials";
+    }
+    else
+        message = "No clear pitch, so read as a tone of " + juce::String (juce::roundToInt (spectrum.fundamental)) + " Hz";
+    return juce::Result::ok();
 }
 
 double CortexiaAudioProcessor::getTailLengthSeconds() const
