@@ -46,6 +46,8 @@ namespace cortexia
             }
             if (on (engA_enable) && std::abs (at (engA_prism)) > 0.03f)                  t.add ("inharmonic");
             if (on (flt2_enable))                                                        t.add ("chord color");
+            if (at (sub_level) > 0.2f)                                                   t.add ("sub");
+            if (at (noise_level) > 0.025f)                                               t.add ("airy");
             if (on (delay_enable) && at (delay_mix) > 0.1f)                              t.add ("echo");
             if (on (reverb_enable) && at (reverb_mix) > 0.28f)                           t.add ("spacious");
             return t;

@@ -42,7 +42,7 @@ namespace cortexia::ui
         }
         sections[0]->setToggleState (true, juce::dontSendNotification);
 
-        for (const char* t : { "arp", "bright", "dark", "wide", "moving", "slow", "short", "mono", "gritty", "FM", "metallic", "inharmonic", "chord color", "echo", "spacious" })
+        for (const char* t : { "arp", "sub", "airy", "bright", "dark", "wide", "moving", "slow", "short", "mono", "gritty", "FM", "metallic", "inharmonic", "chord color", "echo", "spacious" })
         {
             auto* b = tags.add (new juce::TextButton (t));
             b->setTooltip (juce::String ("Add or remove \"") + t + "\" in the search");
