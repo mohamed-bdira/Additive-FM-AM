@@ -51,6 +51,8 @@ namespace cortexia
         advanceSmoothing (numSamples);
         const float g1 = math::dbToGain (ctx.param (params::master_gain));
 
+        if (ctx.param (params::flt2_enable) >= 0.5f)
+            voices.updateResonatorTuning (ctx);
         voices.render (left, right, numSamples, ctx);
         for (int i = 0; i < numSamples; ++i)
         {

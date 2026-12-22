@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include "DspConstants.h"
+#include "DSP/Filters/ColorBassResonator.h"
 #include "State/ParameterIDs.h"
 #include "State/SynthState.h"
 
@@ -26,6 +27,7 @@ namespace cortexia
         const SynthState* state = nullptr;
         const MipmapWavetable* wavetable = nullptr;
         std::array<ChannelState, 17> channels;  // index = MIDI channel 1..16
+        ResonatorTuning resonatorTuning;
         std::array<float, kNumMsegs> freeLfoPhase {};
         bool mpe = false;
         bool compensated = false;               // Engine A uses the iFFT, so everything runs 256 samples late

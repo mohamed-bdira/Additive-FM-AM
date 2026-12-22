@@ -17,8 +17,7 @@ namespace testing
     inline void makeNeutral (CortexiaAudioProcessor& p)
     {
         setParam (p, params::engB_enable, 0.0f);
-        setParam (p, params::flt1_cutoff, 20000.0f);
-        setParam (p, params::flt1_res, 0.0f);
+        setParam (p, params::flt1_enable, 0.0f);
         setParam (p, params::limiter_enable, 0.0f);
         setParam (p, params::env1_s, 1.0f);
     }

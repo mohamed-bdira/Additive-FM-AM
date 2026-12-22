@@ -18,6 +18,9 @@ namespace cortexia
         // Adds all active voices to the output.
         void render (float* left, float* right, int numSamples, const RenderContext&) noexcept;
 
+        // Retunes the resonator to the keys currently held (or sustained).
+        void updateResonatorTuning (RenderContext&) const noexcept;
+
         int getNumActiveVoices() const noexcept;
         const CortexiaVoice* getLeadVoice() const noexcept { return lead; }   // most recent note, may be silent
 
