@@ -185,8 +185,9 @@ namespace cortexia::ui
         explicit FilterCurve (CortexiaAudioProcessor&);
         ~FilterCurve() override { stopTimer(); }
         void paint (juce::Graphics&) override;
+        void refresh();
     private:
-        void timerCallback() override;
+        void timerCallback() override { refresh(); }
         CortexiaAudioProcessor& processor;
         std::array<float, 4> shown {};
     };
@@ -213,6 +214,8 @@ namespace cortexia::ui
         ParamToggle power1, power2;
         ParamChoice type, scale, routing;
         FilterCurve response;
+        void showType (int);
+        std::unique_ptr<juce::ParameterAttachment> typeWatch;
     };
 
     class MacroPanel final : public Panel, private juce::Timer

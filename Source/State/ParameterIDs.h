@@ -105,7 +105,7 @@ namespace cortexia::params
         CTX_FLOAT  (noise_color, "Noise Color", -1.0f, 1.0f, 0.0f, "") \
         \
         CTX_BOOL   (flt1_enable, "Filter 1 On", 1) \
-        CTX_CHOICE (flt1_type, "Filter 1 Mode", 4, 1, "LP12|LP24|BP|HP|Notch") \
+        CTX_CHOICE (flt1_type, "Filter 1 Mode", 8, 1, "LP12|LP24|BP|HP|Notch|Ladder|Comb|Comb odd|Formant") \
         CTX_LOG    (flt1_cutoff, "Filter 1 Cutoff", 20.0f, 20000.0f, 12000.0f, "Hz") \
         CTX_FLOAT  (flt1_res, "Filter 1 Resonance", 0.0f, 1.0f, 0.15f, "") \
         CTX_FLOAT  (flt1_drive, "Filter 1 Drive", 0.0f, 24.0f, 0.0f, "dB") \

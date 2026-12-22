@@ -33,6 +33,29 @@ struct UiTests final : juce::UnitTest
 
     void runTest() override
     {
+        beginTest ("Every filter type has its curve, and its first knob the right name");
+        {
+            CortexiaAudioProcessor p;
+            setParam (p, params::flt1_cutoff, 900.0f);
+            setParam (p, params::flt1_res, 0.6f);
+            std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
+            std::vector<ui::FilterPanel*> panels;
+            collect (*editor, panels);
+            expectEquals ((int) panels.size(), 1);
+            for (int type = 0; type < VoiceFilter::kNumTypes; ++type)
+            {
+                setParam (p, params::flt1_type, (float) type);
+                std::vector<juce::Slider*> sliders;
+                collect (*panels[0], sliders);
+                const juce::String knob = type == VoiceFilter::Formant ? "Vowel" : type == VoiceFilter::Comb || type == VoiceFilter::CombOdd ? "Pitch" : "Cutoff";
+                expect (std::any_of (sliders.begin(), sliders.end(), [&] (auto* s) { return s->getTitle().endsWith (knob); }), knob);
+                std::vector<ui::FilterCurve*> curves;
+                collect (*panels[0], curves);
+                curves[0]->refresh();
+                snapshot (*panels[0], "filter-" + juce::String (type));
+            }
+        }
+
         beginTest ("Editor opens, paints every page and closes while audio runs");
         {
             CortexiaAudioProcessor p;

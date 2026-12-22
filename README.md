@@ -12,9 +12,9 @@ Two engines play every note together and can modulate each other at audio rate:
 
 Beside them sit a clean sub oscillator, which can skip the filters, and a noise source with a color control.
 
-After the engines: a zero-delay-feedback filter, a 16-band resonator that follows the chord you
+After the engines: a filter with nine modes (state variable, saturating ladder, tuned combs and vowels), a 16-band resonator that follows the chord you
 play, a 32-slot modulation matrix with three envelopes, four drawable LFOs and eight macros, an arpeggiator with a 16-step pattern that follows the host's beat, and a master rack
-you can reorder, with distortion, OTT, chorus, spectral-blur delay, reverb, four-band EQ and limiter. 100 factory presets are included, in a
+you can reorder, with distortion, OTT, chorus, spectral-blur delay, reverb, four-band EQ and limiter. 104 factory presets are included, in a
 browser with search, tags and favourites, each with four named macros. 
 Randomize makes new patches while keeping the sections you lock. Every edit can be undone, and A/B compare keeps two versions of a patch side by side.
 
