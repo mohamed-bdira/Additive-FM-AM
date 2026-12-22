@@ -21,7 +21,7 @@ namespace cortexia::ui
     class ParamToggle final : public juce::ToggleButton
     {
     public:
-        ParamToggle (CortexiaAudioProcessor&, int paramIndex, const juce::String& label, juce::Colour);
+        ParamToggle (CortexiaAudioProcessor&, int paramIndex, const juce::String& label, const juce::Colour&);
     private:
         std::unique_ptr<juce::ButtonParameterAttachment> attachment;
     };
@@ -33,7 +33,7 @@ namespace cortexia::ui
         void paint (juce::Graphics&) override;
 
     protected:
-        ModKnob& addKnob (int param, const juce::String& label, juce::Colour);
+        ModKnob& addKnob (int param, const juce::String& label, const juce::Colour&);
         static void layoutRow (juce::Rectangle<int>, std::initializer_list<juce::Component*>);
 
         CortexiaAudioProcessor& processor;
@@ -65,6 +65,34 @@ namespace cortexia::ui
         juce::OwnedArray<juce::ToggleButton> keep;
     };
 
+    // One theme as a specimen: its two engine waves on its own ground, labelled in its own ink.
+    class ThemeSlide final : public juce::Button
+    {
+    public:
+        explicit ThemeSlide (int index);
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+    private:
+        const Theme& theme;
+    };
+
+    class ThemePanel final : public juce::Component
+    {
+    public:
+        explicit ThemePanel (std::function<void (int)> onPick);
+        void resized() override;
+        bool keyPressed (const juce::KeyPress&) override;       // up and down try the next one
+    private:
+        juce::OwnedArray<ThemeSlide> slides;
+    };
+
+    // A disc in the two engine colours, so it always shows the theme in use
+    class ThemeButton final : public juce::Button
+    {
+    public:
+        ThemeButton() : Button ("Theme") {}
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+    };
+
     class HeaderPanel final : public Panel, private juce::Timer
     {
     public:
@@ -74,14 +102,17 @@ namespace cortexia::ui
         void resized() override;
         void setReadout (int voices, float cpu);
         std::function<void()> onBrowse;
+        std::function<void (int)> onTheme;
     private:
         void timerCallback() override;
+        juce::Component* getEditor();
         void showSaveDialog();
         juce::TextButton previous { "<" }, next { ">" }, name, save { "Save" }, random { "Random" }, panic { "Panic" };
         ArrowButton undo { "Undo", true }, redo { "Redo", false };
         juce::TextButton slotA { "A" }, slotB { "B" }, copy;
         ParamChoice quality, polyphony;
         ParamToggle mpe;
+        ThemeButton themes;
         ModKnob &glide, &bend, &pan, &master;
         int voices = 0;
         float cpu = 0.0f;

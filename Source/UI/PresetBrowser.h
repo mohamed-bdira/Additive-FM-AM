@@ -22,6 +22,7 @@ namespace cortexia::ui
         void select (int row) { list.selectRow (row); }
 
         void paint (juce::Graphics&) override;
+        void lookAndFeelChanged() override;
         void resized() override;
         bool keyPressed (const juce::KeyPress&) override;
 

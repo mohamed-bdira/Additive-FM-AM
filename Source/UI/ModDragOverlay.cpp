@@ -49,7 +49,7 @@ namespace cortexia::ui
         const auto c = sourceColour (source);
         g.setColour (c.withAlpha (isMouseOverOrDragging() ? 0.38f : 0.2f));
         g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-        g.setColour (c.brighter (0.3f));
+        g.setColour (lift (c, 0.25f));
         g.setFont (font (12.0f));
         g.drawFittedText (text, getLocalBounds(), juce::Justification::centred, 1);
     }
@@ -62,13 +62,13 @@ namespace cortexia::ui
     }
 
     //==============================================================================
-    ModKnob::ModKnob (CortexiaAudioProcessor& p, int paramIndex, juce::String text, juce::Colour accent)
+    ModKnob::ModKnob (CortexiaAudioProcessor& p, int paramIndex, juce::String text, const juce::Colour& accent)
         : processor (p), index (paramIndex), label (std::move (text))
     {
         slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         slider.setRotaryParameters (kRotaryStart, kRotaryEnd, true);
-        slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
+        tint (slider, juce::Slider::rotarySliderFillColourId, accent);
         slider.setTitle (params::def (index).name);
         slider.setMouseDragSensitivity (180);
         slider.onContextMenu = [this] { showMenu(); };

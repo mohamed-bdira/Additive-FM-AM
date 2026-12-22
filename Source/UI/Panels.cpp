@@ -30,9 +30,9 @@ namespace cortexia::ui
         attachment = std::make_unique<juce::ComboBoxParameterAttachment> (parameter (p, index), *this);
     }
 
-    ParamToggle::ParamToggle (CortexiaAudioProcessor& p, int index, const juce::String& label, juce::Colour c) : ToggleButton (label)
+    ParamToggle::ParamToggle (CortexiaAudioProcessor& p, int index, const juce::String& label, const juce::Colour& c) : ToggleButton (label)
     {
-        setColour (juce::ToggleButton::tickColourId, c);
+        tint (*this, juce::ToggleButton::tickColourId, c);
         setTitle (def (index).name);
         attachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (p, index), *this);
     }
@@ -44,7 +44,7 @@ namespace cortexia::ui
         g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 6.0f);
     }
 
-    ModKnob& Panel::addKnob (int param, const juce::String& label, juce::Colour c)
+    ModKnob& Panel::addKnob (int param, const juce::String& label, const juce::Colour& c)
     {
         auto* k = knobs.add (new ModKnob (processor, param, label, c));
         addAndMakeVisible (k);
@@ -72,7 +72,7 @@ namespace cortexia::ui
           glide (addKnob (glide_time, "Glide", colours::filter)), bend (addKnob (bend_range, "Bend", colours::filter)),
           pan (addKnob (voice_pan, "Pan", colours::filter)), master (addKnob (master_gain, "Master", colours::filter))
     {
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &random, &undo, &redo, &slotA, &slotB, &copy, &panic, &quality, &polyphony, &mpe })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &random, &undo, &redo, &slotA, &slotB, &copy, &panic, &quality, &polyphony, &mpe, &themes })
             addAndMakeVisible (c);
         previous.setTitle ("Previous preset");
         next.setTitle ("Next preset");
@@ -80,16 +80,20 @@ namespace cortexia::ui
         next.onClick = [this] { processor.history.perform ("Next preset", [this] { processor.presets.loadNext (1); }); };
         name.onClick = [this] { if (onBrowse) onBrowse(); };
         name.setTooltip ("Browse presets");
-        name.setColour (juce::TextButton::buttonColourId, colours::well);
+        tint (name, juce::TextButton::buttonColourId, colours::well);
         save.onClick = [this] { showSaveDialog(); };
         random.setTooltip ("Make a new sound, keeping the sections you choose");
         random.onClick = [this]
         {
-            auto* editor = getTopLevelComponent();
-            for (auto* c = getParentComponent(); c != nullptr; c = c->getParentComponent())
-                if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr)
-                    editor = c;
+            auto* editor = getEditor();
             juce::CallOutBox::launchAsynchronously (std::make_unique<RandomizePanel> (processor), editor->getLocalArea (&random, random.getLocalBounds()), editor);
+        };
+        themes.setTooltip ("Theme");
+        themes.onClick = [this]
+        {
+            auto* editor = getEditor();
+            juce::CallOutBox::launchAsynchronously (std::make_unique<ThemePanel> ([safe = juce::Component::SafePointer<HeaderPanel> (this)] (int i) { if (safe != nullptr && safe->onTheme) safe->onTheme (i); }),
+                                                    editor->getLocalArea (&themes, themes.getLocalBounds()), editor);
         };
         undo.onClick = [this] { processor.history.undo(); timerCallback(); };
         redo.onClick = [this] { processor.history.redo(); timerCallback(); };
@@ -113,6 +117,14 @@ namespace cortexia::ui
         startTimerHz (10);
     }
 
+    juce::Component* HeaderPanel::getEditor()
+    {
+        for (auto* c = getParentComponent(); c != nullptr; c = c->getParentComponent())
+            if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr)
+                return c;
+        return getTopLevelComponent();
+    }
+
     void HeaderPanel::timerCallback()
     {
         if (const auto n = processor.presets.getCurrentName(); n != name.getButtonText())
@@ -131,8 +143,8 @@ namespace cortexia::ui
 
     RandomizePanel::RandomizePanel (CortexiaAudioProcessor& p) : processor (p)
     {
-        go.setColour (juce::TextButton::buttonColourId, colours::filter);
-        go.setColour (juce::TextButton::textColourOffId, colours::background);
+        tint (go, juce::TextButton::buttonColourId, colours::filter);
+        tint (go, juce::TextButton::textColourOffId, colours::well);
         go.onClick = [this]
         {
             processor.history.perform ("Randomize", [this] { processor.randomizer.apply (processor.apvts, processor.state, juce::Random::getSystemRandom()); });
@@ -178,7 +190,7 @@ namespace cortexia::ui
 
     void ArrowButton::paintButton (juce::Graphics& g, bool over, bool down)
     {
-        g.setColour (colours::raised.brighter (down ? 0.2f : over && isEnabled() ? 0.1f : 0.0f));
+        g.setColour (lift (colours::raised, down ? 0.14f : over && isEnabled() ? 0.07f : 0.0f));
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
 
         // Three quarters of a turn with the arrowhead at the open end, mirrored for redo
@@ -190,6 +202,124 @@ namespace cortexia::ui
         g.setColour (colours::text.withAlpha (isEnabled() ? 1.0f : 0.3f));
         g.strokePath (arc, juce::PathStrokeType (1.8f), mirror);
         g.fillPath (head, mirror);
+    }
+
+    // Two sine waves, one the other upside down: the mark, and what the theme slides show
+    static void paintWaves (juce::Graphics& g, juce::Rectangle<float> r, float thickness, juce::Colour engineA, juce::Colour engineB)
+    {
+        for (const float sign : { 1.0f, -1.0f })
+        {
+            juce::Path p;
+            for (int i = 0; i <= 40; ++i)
+            {
+                const float t = static_cast<float> (i) / 40.0f;
+                const juce::Point<float> at { r.getX() + t * r.getWidth(), r.getCentreY() + sign * r.getHeight() * 0.5f * std::sin (t * juce::MathConstants<float>::twoPi) };
+                i == 0 ? p.startNewSubPath (at) : p.lineTo (at);
+            }
+            g.setColour (sign > 0.0f ? engineB : engineA);
+            g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+
+    void ThemeButton::paintButton (juce::Graphics& g, bool over, bool down)
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (lift (colours::raised, down ? 0.14f : over ? 0.07f : 0.0f));
+        g.fillRoundedRectangle (r, 4.0f);
+        const auto disc = r.withSizeKeepingCentre (14.0f, 14.0f);
+        constexpr float pi = juce::MathConstants<float>::pi, tilt = 0.6f;
+        for (const bool a : { true, false })
+        {
+            juce::Path half;
+            half.addPieSegment (disc, a ? tilt + pi : tilt, a ? tilt + pi * 2.0f : tilt + pi, 0.0f);
+            g.setColour (a ? colours::engineA : colours::engineB);
+            g.fillPath (half);
+        }
+        if (hasKeyboardFocus (true))
+        {
+            g.setColour (colours::text);
+            g.drawRoundedRectangle (r, 4.0f, 1.0f);
+        }
+    }
+
+    ThemeSlide::ThemeSlide (int index) : Button (theme::all()[static_cast<size_t> (index)].name), theme (theme::all()[static_cast<size_t> (index)])
+    {
+        setClickingTogglesState (true);
+        setRadioGroupId (6);
+        setTitle (juce::String (theme.name) + ". " + theme.description);
+    }
+
+    void ThemeSlide::paintButton (juce::Graphics& g, bool over, bool)
+    {
+        const auto r = getLocalBounds().toFloat().reduced (1.5f);
+        g.setColour (theme.get (Role::Panel));
+        g.fillRoundedRectangle (r, 5.0f);
+
+        const auto window = r.reduced (7.0f).withWidth (76.0f);
+        g.setColour (theme.get (Role::Well));
+        g.fillRoundedRectangle (window, 3.0f);
+        paintWaves (g, window.reduced (10.0f, 11.0f), 2.4f, theme.get (Role::EngineA), theme.get (Role::EngineB));
+
+        const auto label = getLocalBounds().withTrimmedLeft (98).withTrimmedRight (10);
+        g.setColour (theme.get (Role::Text));
+        g.setFont (font (16.0f, true));
+        g.drawText (theme.name, label.withHeight (28).translated (0, 5), juce::Justification::centredLeft);
+        g.setColour (theme.get (Role::Dim));
+        g.setFont (font (13.0f));
+        g.drawText (theme.description, label.withHeight (18).translated (0, 29), juce::Justification::centredLeft);
+
+        // The other colours a patch uses: shared, envelopes, LFOs, macros, MIDI
+        float x = r.getRight() - 14.0f;
+        for (const auto role : { Role::Midi, Role::Macro, Role::Lfo, Role::Envelope, Role::Filter })
+        {
+            g.setColour (theme.get (role));
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, 19.0f }));
+            x -= 11.0f;
+        }
+
+        // Drawn in the live palette, against the panel behind
+        if (getToggleState() || over || hasKeyboardFocus (true))
+        {
+            g.setColour (getToggleState() ? colours::filter : colours::dim.withAlpha (0.7f));
+            g.drawRoundedRectangle (r, 5.0f, getToggleState() ? 2.5f : 1.2f);
+        }
+    }
+
+    ThemePanel::ThemePanel (std::function<void (int)> onPick)
+    {
+        setTitle ("Theme");
+        for (int i = 0; i < static_cast<int> (theme::all().size()); ++i)
+        {
+            auto* s = slides.add (new ThemeSlide (i));
+            s->setToggleState (i == theme::current(), juce::dontSendNotification);
+            s->onClick = [this, i, onPick]
+            {
+                onPick (i);
+                theme::refresh (*(getParentComponent() != nullptr ? getParentComponent() : this));
+            };
+            addAndMakeVisible (s);
+        }
+        setWantsKeyboardFocus (true);
+        setSize (356, 12 + slides.size() * 62);
+    }
+
+    void ThemePanel::resized()
+    {
+        for (int i = 0; i < slides.size(); ++i)
+            slides[i]->setBounds (8, 8 + i * 62, getWidth() - 16, 58);
+    }
+
+    bool ThemePanel::keyPressed (const juce::KeyPress& k)
+    {
+        const int step = k.isKeyCode (juce::KeyPress::downKey) ? 1 : k.isKeyCode (juce::KeyPress::upKey) ? -1 : 0;
+        if (step == 0)
+            return false;
+        auto* next = slides[juce::jlimit (0, slides.size() - 1, theme::current() + step)];
+        next->setToggleState (true, juce::dontSendNotification);
+        next->onClick();
+        if (next->isShowing())
+            next->grabKeyboardFocus();
+        return true;
     }
 
     void HeaderPanel::setReadout (int v, float c)
@@ -221,19 +351,7 @@ namespace cortexia::ui
 
     void HeaderPanel::paint (juce::Graphics& g)
     {
-        // Mark: a cyan and a magenta wave crossing, the two engines sharing one line
-        juce::Path a, b;
-        for (int i = 0; i <= 40; ++i)
-        {
-            const float t = static_cast<float> (i) / 40.0f, x = 16.0f + t * 34.0f;
-            const float y = 10.0f * std::sin (t * juce::MathConstants<float>::twoPi);
-            i == 0 ? a.startNewSubPath (x, 28.0f - y) : a.lineTo (x, 28.0f - y);
-            i == 0 ? b.startNewSubPath (x, 28.0f + y) : b.lineTo (x, 28.0f + y);
-        }
-        g.setColour (colours::engineB);
-        g.strokePath (b, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (colours::engineA);
-        g.strokePath (a, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        paintWaves (g, { 16.0f, 18.0f, 34.0f, 20.0f }, 3.0f, colours::engineA, colours::engineB);
         g.setColour (colours::text);
         g.setFont (font (27.0f, true));
         g.drawText ("Cortexia", 60, 0, 120, getHeight(), juce::Justification::centredLeft);
@@ -267,7 +385,8 @@ namespace cortexia::ui
         polyphony.setBounds (794, 21, 54, 24);
         quality.setBounds (852, 21, 54, 24);
         mpe.setBounds (914, y, 62, h);
-        auto r = getLocalBounds().removeFromRight (290).withTrimmedRight (8).withTrimmedTop (2);
+        themes.setBounds (984, y, 26, h);
+        auto r = getLocalBounds().removeFromRight (266).withTrimmedRight (8).withTrimmedTop (2);
         layoutRow (r, { &glide, &bend, &pan, &master });
     }
 
@@ -280,7 +399,7 @@ namespace cortexia::ui
         {
             b->setRadioGroupId (1);
             b->setClickingTogglesState (true);
-            b->setColour (juce::TextButton::buttonOnColourId, colours::engineA);
+            tint (*b, juce::TextButton::buttonOnColourId, colours::engineA);
         }
         harmonics.setConnectedEdges (juce::Button::ConnectedOnRight);
         morph.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
@@ -292,7 +411,7 @@ namespace cortexia::ui
         shapes.onClick = [this] { showShapeMenu(); };
         shapes.setTooltip ("Fill the partials with a starting shape");
 
-        const auto c = colours::engineA;
+        const auto& c = colours::engineA;
         addKnob (engA_level, "Level", c);
         addKnob (engA_octave, "Octave", c);
         addKnob (engA_semi, "Semi", c);
@@ -455,7 +574,7 @@ namespace cortexia::ui
         const auto current = trace (shownPosition);
         g.setColour (colours::engineB.withAlpha (0.25f));
         g.strokePath (current, juce::PathStrokeType (6.0f, juce::PathStrokeType::curved));
-        g.setColour (juce::Colour (0xffffc4dd));
+        g.setColour (lift (colours::engineB, 0.65f));
         g.strokePath (current, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
     }
 
@@ -482,7 +601,7 @@ namespace cortexia::ui
             timerCallback();
         };
 
-        const auto c = colours::engineB;
+        const auto& c = colours::engineB;
         addKnob (engB_level, "Level", c);
         addKnob (engB_octave, "Octave", c);
         addKnob (engB_semi, "Semi", c);
@@ -837,7 +956,7 @@ namespace cortexia::ui
                     auto* b = select.add (new juce::TextButton ("LFO " + juce::String (l + 1)));
                     b->setRadioGroupId (2);
                     b->setClickingTogglesState (true);
-                    b->setColour (juce::TextButton::buttonOnColourId, colours::lfo);
+                    tint (*b, juce::TextButton::buttonOnColourId, colours::lfo);
                     b->onClick = [this, l] { show (l); };
                     addAndMakeVisible (b);
                     const int o = l * (lfo2_rate - lfo1_rate);
@@ -991,7 +1110,7 @@ namespace cortexia::ui
                 bipolar.setButtonText ("+/-");
                 bipolar.setClickingTogglesState (true);
                 bipolar.setTooltip ("Swing the source both ways around the knob");
-                bipolar.setColour (juce::TextButton::buttonOnColourId, colours::lfo);
+                tint (bipolar, juce::TextButton::buttonOnColourId, colours::lfo);
                 clear.setTooltip ("Clear this slot");
                 source.onChange = dest.onChange = bipolar.onClick = [this] { write(); };
                 depth.onValueChange = [this] { write(); };
@@ -1014,7 +1133,7 @@ namespace cortexia::ui
                 source.setSelectedId (static_cast<int> (s.source) + 1, juce::dontSendNotification);
                 dest.setSelectedId (std::max (1, s.dest + 2), juce::dontSendNotification);
                 bipolar.setToggleState (s.bipolar, juce::dontSendNotification);
-                depth.setColour (juce::Slider::trackColourId, sourceColour (s.source));
+                tint (depth, juce::Slider::trackColourId, sourceColour (s.source));
                 if (! depth.isMouseButtonDown())
                     depth.setValue (s.depth, juce::dontSendNotification);
                 if (const int percent = juce::roundToInt (s.depth * 100.0f); percent != shownPercent)
