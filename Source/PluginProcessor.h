@@ -5,7 +5,8 @@
 #include "State/PresetManager.h"
 #include "State/SynthState.h"
 
-class CortexiaAudioProcessor final : public juce::AudioProcessor
+class CortexiaAudioProcessor final : public juce::AudioProcessor,
+                                     private juce::Timer
 {
 public:
     CortexiaAudioProcessor();
@@ -44,6 +45,8 @@ public:
     int getNumActiveVoices() const noexcept { return engine.getNumActiveVoices(); }
 
 private:
+    void timerCallback() override;
+
     cortexia::params::RawValues rawParams;
     cortexia::SynthEngine engine;
 

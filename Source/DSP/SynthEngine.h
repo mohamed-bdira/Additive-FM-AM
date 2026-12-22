@@ -16,6 +16,10 @@ namespace cortexia
         void process (juce::AudioBuffer<float>&, const juce::MidiBuffer&, double bpm) noexcept;
         void panic() noexcept { panicRequested.store (true); }
 
+        // Partials above 16 use the iFFT and cost one hop of latency; without them there is none.
+        bool needsCompensation() const noexcept { return raw[params::engA_partials] > static_cast<float> (kSimdPartials) + 0.5f; }
+        int getLatencySamples() const noexcept { return needsCompensation() ? kIfftHopSize : 0; }
+
         int getNumActiveVoices() const noexcept { return voices.getNumActiveVoices(); }
 
     private:

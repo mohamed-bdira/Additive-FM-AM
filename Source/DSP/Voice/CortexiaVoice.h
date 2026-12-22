@@ -4,6 +4,8 @@
 #include "DSP/Core/RenderContext.h"
 #include "DSP/Core/VoiceModBus.h"
 #include "DSP/Engines/SimdAdditiveBank.h"
+#include "DSP/Engines/SpectralIfftEngine.h"
+#include "DSP/Engines/SpectralWarps.h"
 #include "DSP/Engines/WavetableFmEngine.h"
 #include "DSP/Filters/LinkwitzRileyCrossover.h"
 #include "DSP/Modulation/AhdsrEnvelope.h"
@@ -50,12 +52,26 @@ namespace cortexia
         const ModSourceValues& getSources() const noexcept { return sources; }
 
     private:
+        using SubBlock = std::array<float, kSubBlockSize>;
+
+        // Settings consumed after the latency compensation, stored with the sub-block they belong to.
+        struct ControlFrame
+        {
+            alignas (32) SubBlock ampGain {};      // envelope * velocity
+            float levelA = 0.0f, levelB = 0.0f, bToA = 0.0f;
+            float splitFreq = 200.0f;
+            float panL = 1.0f, panR = 1.0f;
+            int mixMode = 0;
+        };
+
         void renderSubBlock (const RenderContext&) noexcept;
         void updateModulation (const RenderContext&) noexcept;
         void updatePitch (const RenderContext&) noexcept;
-        void renderEngineA() noexcept;
+        void renderEngineA (const RenderContext&) noexcept;
         void renderEngineB (const RenderContext&) noexcept;
-        void mixEngines() noexcept;
+        void mixEngines (const ControlFrame&) noexcept;
+        const ControlFrame& exchangeControls() noexcept;
+        void delayGenerators() noexcept;
 
         float p (int index) const noexcept { return mod[static_cast<size_t> (index)]; }
         int pi (int index) const noexcept { return static_cast<int> (std::lround (mod[static_cast<size_t> (index)])); }
@@ -74,18 +90,28 @@ namespace cortexia
         std::array<AhdsrEnvelope, kNumEnvelopes> envs;
 
         std::array<SimdAdditiveBank, kMaxSpectralUnison> banks;
-        std::array<float, kMaxSpectralUnison> unisonPhase {};
+        std::array<SpectralIfftEngine::UnisonCopy, kMaxSpectralUnison> copies {};
+        SpectralIfftEngine spectral;
         int activeUnisonA = 1;
         std::array<float, kMaxPartials> partialMags {};
         WavetableFmEngine engineB;
         VoiceModBus bus;
         std::array<LinkwitzRileyCrossover, 2> splitA, splitB;   // left, right
 
-        using SubBlock = std::array<float, kSubBlockSize>;
-        alignas (32) SubBlock aLeft {}, aRight {}, bLeft {}, bRight {}, ampGain {};
+
+        // Partials 17+ come out kIfftHopSize samples late, so everything else is delayed to match.
+        // Latched per note: changing the partial count never shifts a sounding voice.
+        bool compensated = false;
+        int subBlockIndex = 0, drain = 0;
+        std::array<ControlFrame, kHopSubBlocks + 1> controls;
+        ControlFrame lastFrame;                 // previously consumed frame, start point for ramps
+        static constexpr int kDelaySize = 512;  // power of two above the hop size
+        std::array<std::array<float, kDelaySize>, 4> delays {};   // A left/right, B left/right
+        int delayWrite = 0;
+
+        alignas (32) SubBlock aLeft {}, aRight {}, bLeft {}, bRight {};
         alignas (32) SubBlock outLeft {}, outRight {};
         int outRead = kSubBlockSize;
-        float lastLevelA = 0.0f, lastLevelB = 0.0f, lastBtoA = 0.0f, panL = 1.0f, panR = 1.0f;
         bool firstSubBlock = true;
         juce::Random random;
     };

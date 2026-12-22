@@ -8,9 +8,18 @@ CortexiaAudioProcessor::CortexiaAudioProcessor()
       engine (rawParams, state)
 {
     rawParams.attach (apvts);
+    startTimerHz (10);
 }
 
-CortexiaAudioProcessor::~CortexiaAudioProcessor() = default;
+CortexiaAudioProcessor::~CortexiaAudioProcessor() { stopTimer(); }
+
+// Host notification and freeing memory are both off limits in processBlock.
+void CortexiaAudioProcessor::timerCallback()
+{
+    if (getLatencySamples() != engine.getLatencySamples())
+        setLatencySamples (engine.getLatencySamples());
+    state.wavetable.collectGarbage();
+}
 
 bool CortexiaAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -20,6 +29,7 @@ bool CortexiaAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts)
 void CortexiaAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    setLatencySamples (engine.getLatencySamples());
 }
 
 void CortexiaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

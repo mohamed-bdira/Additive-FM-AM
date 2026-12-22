@@ -57,14 +57,22 @@ namespace cortexia
         activeUnisonA = pi (params::engA_unison_v);
         for (int u = 0; u < kMaxSpectralUnison; ++u)
         {
-            unisonPhase[static_cast<size_t> (u)] = u == 0 ? 0.0f : random.nextFloat();
-            banks[static_cast<size_t> (u)].reset (unisonPhase[static_cast<size_t> (u)]);
+            const float phase = u == 0 ? 0.0f : random.nextFloat();
+            banks[static_cast<size_t> (u)].reset (phase);
+            copies[static_cast<size_t> (u)] = {};
+            copies[static_cast<size_t> (u)].harmonicPhase = phase;
         }
 
         engineB.reset (random);
         for (auto* pair : { &splitA, &splitB })
             for (auto& s : *pair)
                 s.reset();
+
+        spectral.reset();
+        compensated = ctx.compensated;
+        subBlockIndex = drain = 0;
+        for (auto& d : delays)
+            d.fill (0.0f);
 
         active = true;
         firstSubBlock = true;
@@ -114,7 +122,8 @@ namespace cortexia
             right += n;
             numSamples -= n;
 
-            if (outRead == kSubBlockSize && ! envs[0].isActive())
+            // Once the envelope closes, the compensation delay still holds the end of the note.
+            if (outRead == kSubBlockSize && ! envs[0].isActive() && ++drain > (compensated ? kHopSubBlocks : 0))
                 active = false;
         }
     }
@@ -132,8 +141,9 @@ namespace cortexia
                                                          p (env1_s + o), p (env1_r + o), p (env1_curve + o) }, sampleRate);
         }
 
-        for (auto& g : ampGain)
-            g = envs[0].next();
+        auto& frame = controls[static_cast<size_t> (subBlockIndex % static_cast<int> (controls.size()))];
+        for (auto& g : frame.ampGain)
+            g = envs[0].next() * velocity;
 
         const auto set = [this] (ModSource s, float v) { sources[static_cast<size_t> (s)] = v; };
         set (ModSource::Env1, envs[0].getValue());
@@ -183,43 +193,68 @@ namespace cortexia
                               + std::round (p (params::engB_semi)) + 0.01f * p (params::engB_fine));
     }
 
-    void CortexiaVoice::renderEngineA() noexcept
+    void CortexiaVoice::renderEngineA (const RenderContext& ctx) noexcept
     {
         aLeft.fill (0.0f);
         aRight.fill (0.0f);
         if (p (params::engA_enable) < 0.5f)
             return;
 
+        SpectralWarps::Settings w;
+        w.partials = compensated ? p (params::engA_partials) : static_cast<float> (kSimdPartials);
+        w.oddEven = p (params::engA_odd_even);
+        w.prism = p (params::engA_prism);
+        w.blur = p (params::engA_blur);
+        w.f0 = f0A;
+
+        // The upper partials only matter when a new iFFT frame is due.
+        const bool hop = compensated && subBlockIndex % kHopSubBlocks == 0;
+        const int numPartials = std::min (static_cast<int> (std::ceil (w.partials)), kMaxPartials);
+        SpectralWarps::computeMagnitudes (*ctx.state, w, partialMags.data(), hop ? std::max (numPartials, kSimdPartials) : kSimdPartials);
+
         const int unison = std::clamp (activeUnisonA, 1, kMaxSpectralUnison);
         const float detune = p (params::engA_unison_det) * 0.5f;     // semitones to the outermost copy
         const float width = p (params::engA_unison_wid);
         const float gain = kAdditiveGain / std::sqrt (static_cast<float> (unison));
-
         const float modGain = 2.0f * gain;                           // a full sine or sawtooth peaks at 1
-
-        std::array<float, kSimdPartials> freqs;
+        const double samplePeriod = 1.0 / sampleRate;
 
         for (int u = 0; u < unison; ++u)
         {
             const float pos = unisonPosition (u, unison);
-            const float f0 = f0A * math::semitonesToRatio (pos * detune);
-            for (int k = 0; k < kSimdPartials; ++k)
-                freqs[static_cast<size_t> (k)] = f0 * static_cast<float> (k + 1);
+            auto& copy = copies[static_cast<size_t> (u)];
+            copy.f0 = f0A * math::semitonesToRatio (pos * detune);
+            panGains (pos * width, copy.gainL, copy.gainR);
+            copy.gainL *= gain;
+            copy.gainR *= gain;
+        }
+
+        if (hop)
+            spectral.synthesizeHop (copies.data(), unison, partialMags.data(), numPartials, w.prism, sampleRate);
+
+        const auto& shift = SpectralWarps::prismShift();
+        for (int u = 0; u < unison; ++u)
+        {
+            auto& copy = copies[static_cast<size_t> (u)];
+            std::array<float, kSimdPartials> freqs;
+            for (size_t k = 0; k < kSimdPartials; ++k)
+                freqs[k] = copy.f0 * (static_cast<float> (k + 1) + w.prism * shift[k]);
 
             alignas (32) SubBlock tmp {};
             banks[static_cast<size_t> (u)].prepareSubBlock (freqs.data(), partialMags.data(), sampleRate, kSubBlockSize);
             banks[static_cast<size_t> (u)].processSubBlock (tmp.data(), kSubBlockSize);
-
-            float gl, gr;
-            panGains (pos * width, gl, gr);
-            gl *= gain;
-            gr *= gain;
             for (size_t i = 0; i < kSubBlockSize; ++i)
             {
-                aLeft[i] += tmp[i] * gl;
-                aRight[i] += tmp[i] * gr;
+                aLeft[i] += tmp[i] * copy.gainL;
+                aRight[i] += tmp[i] * copy.gainR;
                 bus.engineAAudio[i] += tmp[i] * modGain;
             }
+
+            // The same frequencies the bank just rendered, so both halves of the spectrum agree.
+            const double cycles = copy.f0 * samplePeriod * kSubBlockSize;
+            copy.harmonicPhase += cycles;
+            copy.harmonicPhase -= std::floor (copy.harmonicPhase);
+            copy.prismPhase += cycles * static_cast<double> (w.prism);
         }
     }
 
@@ -246,31 +281,72 @@ namespace cortexia
         engineB.process (*ctx.wavetable, s, bus, bLeft.data(), bRight.data());
     }
 
-    // B -> A amplitude modulation, engine levels and the crossover. Result lands in aLeft/aRight.
-    void CortexiaVoice::mixEngines() noexcept
+    // Delays the low partials and Engine B to line up with the iFFT output. Engine B already carries
+    // the latency of its oversampling filters, which counts towards the total.
+    void CortexiaVoice::delayGenerators() noexcept
     {
-        const float levelA = p (params::engA_level), levelB = p (params::engB_level);
-        const float bToA = p (params::xmod_b_to_a_am);
+        const int filterLatency = static_cast<int> (std::lround (engineB.getLatency (pi (params::oversampling))));
+        SubBlock* const buffers[] { &aLeft, &aRight, &bLeft, &bRight };
+        for (size_t c = 0; c < 4; ++c)
+        {
+            const int delay = kIfftHopSize - (c >= 2 ? filterLatency : 0);
+            auto& line = delays[c];
+            for (int i = 0; i < kSubBlockSize; ++i)
+            {
+                line[static_cast<size_t> ((delayWrite + i) & (kDelaySize - 1))] = (*buffers[c])[static_cast<size_t> (i)];
+                (*buffers[c])[static_cast<size_t> (i)] = line[static_cast<size_t> ((delayWrite + i - delay) & (kDelaySize - 1))];
+            }
+        }
+        delayWrite = (delayWrite + kSubBlockSize) & (kDelaySize - 1);
+        spectral.read (aLeft.data(), aRight.data(), kSubBlockSize);
+        for (size_t i = 0; i < kSubBlockSize; ++i)
+            bus.engineBAudio[i] = 0.5f * (bLeft[i] + bRight[i]);
+    }
+
+    // Stores this sub-block's settings and returns the ones that belong to the audio leaving the delay.
+    const CortexiaVoice::ControlFrame& CortexiaVoice::exchangeControls() noexcept
+    {
+        const int size = static_cast<int> (controls.size());
+        auto& now = controls[static_cast<size_t> (subBlockIndex % size)];
+        now.levelA = p (params::engA_level);
+        now.levelB = p (params::engB_level);
+        now.bToA = p (params::xmod_b_to_a_am);
+        now.mixMode = pi (params::mix_mode);
+        now.splitFreq = p (params::split_freq);
+        panGains (p (params::voice_pan), now.panL, now.panR);
+
         if (firstSubBlock)
         {
-            lastLevelA = levelA;
-            lastLevelB = levelB;
-            lastBtoA = bToA;
+            // Before the note began: same settings, closed gate.
+            const auto current = now;
+            for (auto& c : controls)
+            {
+                c = current;
+                c.ampGain.fill (0.0f);
+            }
+            now = current;
+            lastFrame = current;
+            firstSubBlock = false;
         }
+        return compensated ? controls[static_cast<size_t> ((subBlockIndex + 1) % size)] : now;
+    }
 
-        const bool split = pi (params::mix_mode) == 1;
+    // B -> A amplitude modulation, engine levels and the crossover. The mix lands in aLeft/aRight.
+    void CortexiaVoice::mixEngines (const ControlFrame& c) noexcept
+    {
+        const bool split = c.mixMode == 1;
         if (split)
             for (auto* pair : { &splitA, &splitB })
                 for (auto& s : *pair)
-                    s.setFrequency (p (params::split_freq), sampleRate);
+                    s.setFrequency (c.splitFreq, sampleRate);
 
         for (size_t i = 0; i < kSubBlockSize; ++i)
         {
             const float t = static_cast<float> (i + 1) / kSubBlockSize;
-            const float am = math::lerp (lastBtoA, bToA, t);
+            const float am = math::lerp (lastFrame.bToA, c.bToA, t);
             // engineBAudio peaks at 0.5, so 2x brings the modulator to full scale.
-            const float ga = math::lerp (lastLevelA, levelA, t) * (1.0f - am + am * (0.5f + bus.engineBAudio[i]));
-            const float gb = math::lerp (lastLevelB, levelB, t);
+            const float ga = math::lerp (lastFrame.levelA, c.levelA, t) * (1.0f - am + am * (0.5f + bus.engineBAudio[i]));
+            const float gb = math::lerp (lastFrame.levelB, c.levelB, t);
             float al = aLeft[i] * ga, ar = aRight[i] * ga, bl = bLeft[i] * gb, br = bRight[i] * gb;
             if (split)
             {
@@ -282,41 +358,30 @@ namespace cortexia
             aLeft[i] = al + bl;
             aRight[i] = ar + br;
         }
-        lastLevelA = levelA;
-        lastLevelB = levelB;
-        lastBtoA = bToA;
     }
 
     void CortexiaVoice::renderSubBlock (const RenderContext& ctx) noexcept
     {
         updateModulation (ctx);
         updatePitch (ctx);
-        for (int k = 0; k < kSimdPartials; ++k)
-            partialMags[static_cast<size_t> (k)] = ctx.state->partialAmps[static_cast<size_t> (k)].load (std::memory_order_relaxed);
 
         bus.clear();
-        renderEngineA();
-
+        renderEngineA (ctx);
         renderEngineB (ctx);
-        mixEngines();
+        if (compensated)
+            delayGenerators();
 
-        float nextL, nextR;
-        panGains (p (params::voice_pan), nextL, nextR);
-        if (firstSubBlock)
-        {
-            panL = nextL;
-            panR = nextR;
-            firstSubBlock = false;
-        }
+        const auto& c = exchangeControls();
+        mixEngines (c);
 
         for (size_t i = 0; i < kSubBlockSize; ++i)
         {
             const float t = static_cast<float> (i + 1) / kSubBlockSize;
-            const float gain = ampGain[i] * velocity * kVoiceGain;
-            outLeft[i] = aLeft[i] * gain * math::lerp (panL, nextL, t);
-            outRight[i] = aRight[i] * gain * math::lerp (panR, nextR, t);
+            const float gain = c.ampGain[i] * kVoiceGain;
+            outLeft[i] = aLeft[i] * gain * math::lerp (lastFrame.panL, c.panL, t);
+            outRight[i] = aRight[i] * gain * math::lerp (lastFrame.panR, c.panR, t);
         }
-        panL = nextL;
-        panR = nextR;
+        lastFrame = c;
+        ++subBlockIndex;
     }
 }

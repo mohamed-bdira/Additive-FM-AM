@@ -35,6 +35,7 @@ namespace cortexia
         for (int i = 0; i < params::kCount; ++i)
             smoothed[static_cast<size_t> (i)].setTargetValue (raw[i]);
         state.matrix.collectActive (ctx.mods);
+        ctx.compensated = needsCompensation();
         ctx.mpe = raw[params::mpe_enable] >= 0.5f;
     }
 
