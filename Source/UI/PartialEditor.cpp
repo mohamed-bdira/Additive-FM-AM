@@ -201,11 +201,14 @@ namespace cortexia::ui
             {
                 const auto i = static_cast<size_t> (k - 1);
                 const float a = math::lerp (processor.state.partialAmps[i].load(), processor.state.morphAmps[i].load(), amount);
-                const float y = h - ampToHeight (a) * (h - 4.0f), x = partialToX (static_cast<float> (k) + 0.5f) * w;
-                k == 1 ? ghost.startNewSubPath (x, y) : ghost.lineTo (x, y);
+                if (a < 1.0e-4f)
+                    continue;
+                const float y = h - ampToHeight (a) * (h - 4.0f);
+                ghost.startNewSubPath (partialToX (static_cast<float> (k)) * w, y);
+                ghost.lineTo (partialToX (static_cast<float> (k + 1)) * w, y);
             }
             g.setColour (colours::text.withAlpha (0.75f));
-            g.strokePath (ghost, juce::PathStrokeType (1.2f));
+            g.strokePath (ghost, juce::PathStrokeType (2.0f));
         }
 
         auto text = message.isNotEmpty() ? message : juce::String (morph ? "The shape the Morph knob blends towards. Drag, or drop in a sample" : "Drag to draw partials, right-drag for 1/k, or drop in a sample");
