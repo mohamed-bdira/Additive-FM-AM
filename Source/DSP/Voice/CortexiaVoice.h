@@ -70,6 +70,7 @@ namespace cortexia
         };
 
         void renderSubBlock (const RenderContext&) noexcept;
+        MsegLfo::Mode lfoMode (int lfo) const noexcept;
         void updateModulation (const RenderContext&) noexcept;
         void updatePitch (const RenderContext&) noexcept;
         void renderEngineA (const RenderContext&) noexcept;
@@ -94,6 +95,7 @@ namespace cortexia
         ParamValues mod {};                       // modulated parameter values for this sub-block
         ModSourceValues sources {};
         std::array<AhdsrEnvelope, kNumEnvelopes> envs;
+        std::array<MsegLfo, kNumMsegs> lfos;
 
         std::array<SimdAdditiveBank, kMaxSpectralUnison> banks;
         std::array<SpectralIfftEngine::UnisonCopy, kMaxSpectralUnison> copies {};

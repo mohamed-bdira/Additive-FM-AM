@@ -26,6 +26,14 @@ struct SpectralTests final : juce::UnitTest
                 out[(size_t) i] += amp (k) * std::sin (juce::MathConstants<double>::twoPi * std::fmod (phase * k, 1.0));
             phase += f0At ((i - latency) / sampleRate) / sampleRate;
         }
+
+        // The master bus removes DC with a 5 Hz one-pole, which shifts low partials slightly.
+        double dc = 0.0;
+        for (auto& v : out)
+        {
+            dc += (v - dc) * juce::MathConstants<double>::twoPi * 5.0 / sampleRate;
+            v -= dc;
+        }
         return out;
     }
 

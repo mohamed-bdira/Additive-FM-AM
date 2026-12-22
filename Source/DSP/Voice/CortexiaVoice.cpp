@@ -80,6 +80,8 @@ namespace cortexia
         firstSubBlock = true;
         for (auto& e : envs)
             e.noteOn();
+        for (int l = 0; l < kNumMsegs; ++l)
+            lfos[static_cast<size_t> (l)].start (lfoMode (l), ctx.freeLfoPhase[static_cast<size_t> (l)]);
     }
 
     void CortexiaVoice::changeNote (int note, float vel, int channel) noexcept
@@ -130,6 +132,11 @@ namespace cortexia
         }
     }
 
+    MsegLfo::Mode CortexiaVoice::lfoMode (int lfo) const noexcept
+    {
+        return static_cast<MsegLfo::Mode> (pi (params::lfo1_mode + lfo * (params::lfo2_mode - params::lfo1_mode)));
+    }
+
     void CortexiaVoice::updateModulation (const RenderContext& ctx) noexcept
     {
         using namespace params;
@@ -151,6 +158,11 @@ namespace cortexia
         set (ModSource::Env1, envs[0].getValue());
         set (ModSource::Env2, envs[1].advance (kSubBlockSize));
         set (ModSource::Env3, envs[2].advance (kSubBlockSize));
+
+        for (int l = 0; l < kNumMsegs; ++l)
+            sources[static_cast<size_t> (ModSource::Lfo1) + static_cast<size_t> (l)] =
+                lfos[static_cast<size_t> (l)].advance (ctx.state->msegTables[static_cast<size_t> (l)], lfoMode (l),
+                                                       ctx.lfoRateHz (mod, l), static_cast<float> (kSubBlockSize / sampleRate));
 
         const auto& ch = ctx.channels[static_cast<size_t> (midiChannel)];
         for (int m = 0; m < kNumMacros; ++m)

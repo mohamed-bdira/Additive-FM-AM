@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "DSP/Core/RenderContext.h"
+#include "DSP/FX/MasterFxChain.h"
 #include "DSP/Voice/VoiceManager.h"
 
 namespace cortexia
@@ -31,6 +32,9 @@ namespace cortexia
         SynthState& state;
         RenderContext ctx;
         VoiceManager voices;
+        MasterFxChain fx;
+        ModSourceValues masterSources {};
+        ParamValues masterParams {};
         std::array<juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>, params::kCount> smoothed;
         std::atomic<bool> panicRequested { false };
     };

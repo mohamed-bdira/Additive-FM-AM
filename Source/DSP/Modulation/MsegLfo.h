@@ -29,8 +29,8 @@ namespace cortexia
         std::vector<MsegNode> nodes;
 
         static MsegShape triangle() { return { { { 0.0f, 0.0f, 0.0f }, { 0.5f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } } }; }
-        static MsegShape sine()     { return { { { 0.0f, 0.5f, -0.38f }, { 0.25f, 1.0f, 0.38f }, { 0.5f, 0.5f, -0.38f },
-                                                 { 0.75f, 0.0f, 0.38f }, { 1.0f, 0.5f, 0.0f } } }; }
+        static MsegShape sine()     { return { { { 0.0f, 0.5f, -0.211f }, { 0.25f, 1.0f, 0.211f }, { 0.5f, 0.5f, -0.211f },
+                                                 { 0.75f, 0.0f, 0.211f }, { 1.0f, 0.5f, 0.0f } } }; }
         static MsegShape sawDown()  { return { { { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } } }; }
         static MsegShape sawUp()    { return { { { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 0.0f } } }; }
         static MsegShape square()   { return { { { 0.0f, 1.0f, 0.0f }, { 0.5f, 1.0f, 0.0f }, { 0.5f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } } }; }
