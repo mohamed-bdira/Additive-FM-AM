@@ -125,6 +125,14 @@ namespace cortexia
                         * (1.0f - xAm + xAm * shaped);
             }
 
+            // Increments elapsed before each sample. Shared too, except in Sync, where phases restart.
+            float elapsed = 0.0f;
+            for (int i = 0; i < n; ++i)
+            {
+                advance[static_cast<size_t> (i)] = elapsed;
+                elapsed += scale[static_cast<size_t> (i)];
+            }
+
             const int frames = table.getNumFrames();
             const float lastFrame = static_cast<float> (frames - 1);
             const float topFrame = static_cast<float> (std::max (0, frames - 2));
@@ -152,10 +160,22 @@ namespace cortexia
 
                 float phase = phases[static_cast<size_t> (u)];
                 float previous = lastModulator;
-                for (int i = 0; i < n; ++i)
+                if (! isSync)
+                {
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const auto k = static_cast<size_t> (i);
+                        const float r = phase + inc * advance[k] + offset[k];
+                        const float wrapped = r - std::floor (r);
+                        readPhase[k] = wrapped < 1.0f ? wrapped : 0.0f;
+                    }
+                    phase += inc * elapsed;
+                    phase -= std::floor (phase);
+                }
+                else for (int i = 0; i < n; ++i)
                 {
                     const auto k = static_cast<size_t> (i);
-                    if (isSync && previous <= 0.0f && mod[i] > 0.0f)
+                    if (previous <= 0.0f && mod[i] > 0.0f)
                         phase = inc * scale[k] * mod[i] / (mod[i] - previous);   // reset between samples
                     previous = mod[i];
 
@@ -170,15 +190,7 @@ namespace cortexia
                 const float angle = (pos * s.width + 1.0f) * 0.125f;
                 const float gl = 1.41421356f * math::cosCycles (angle) * level;
                 const float gr = 1.41421356f * math::sinCycles (angle) * level;
-                for (int i = 0; i < n; ++i)
-                {
-                    const auto k = static_cast<size_t> (i);
-                    const float a = MipmapWavetable::read (data + frameOffset[k], readPhase[k]);
-                    const float b = MipmapWavetable::read (data + frameOffset[k] + frameStride, readPhase[k]);
-                    const float v = math::lerp (a, b, frameMix[k]) * gain[k];
-                    left[i] += v * gl;
-                    right[i] += v * gr;
-                }
+                MipmapWavetable::addBlended (data, frameOffset.data(), frameStride, readPhase.data(), frameMix.data(), gain.data(), gl, gr, left, right, n);
             }
             lastModulator = mod[n - 1];
         }
@@ -186,7 +198,7 @@ namespace cortexia
         double sampleRate = 48000.0;
         std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> oversamplers;
         std::array<float, kMaxWavetableUnison> phases {};
-        alignas (32) Buffer modulator {}, offset {}, scale {}, gain {}, frameMix {}, readPhase {};
+        alignas (32) Buffer modulator {}, offset {}, scale {}, advance {}, gain {}, frameMix {}, readPhase {};
         alignas (32) std::array<int, static_cast<size_t> (kMaxOversampled)> frameOffset {};
         std::array<float, kSubBlockSize> silence {};
         Settings last;
