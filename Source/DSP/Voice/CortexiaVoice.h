@@ -23,7 +23,7 @@ namespace cortexia
     public:
         CortexiaVoice();
 
-        void prepare (double sampleRate);
+        void prepare (double sampleRate, int voiceIndex);
         void reset() noexcept;
 
         // glideFrom is the pitch to slide from, in MIDI notes; pass note itself for no glide.

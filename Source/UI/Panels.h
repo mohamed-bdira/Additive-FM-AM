@@ -139,12 +139,15 @@ namespace cortexia::ui
         FilterCurve response;
     };
 
-    class MacroPanel final : public Panel
+    class MacroPanel final : public Panel, private juce::Timer
     {
     public:
         explicit MacroPanel (CortexiaAudioProcessor&);
+        ~MacroPanel() override { stopTimer(); }
         void resized() override;
     private:
+        void timerCallback() override;
+        void rename (int macro);
         juce::OwnedArray<ModSourcePill> pills;
     };
 

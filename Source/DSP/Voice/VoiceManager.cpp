@@ -4,8 +4,8 @@ namespace cortexia
 {
     void VoiceManager::prepare (double sampleRate)
     {
-        for (auto& v : voices)
-            v.prepare (sampleRate);
+        for (size_t i = 0; i < voices.size(); ++i)
+            voices[i].prepare (sampleRate, static_cast<int> (i));
         reset();
     }
 

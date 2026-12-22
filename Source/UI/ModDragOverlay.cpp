@@ -66,6 +66,16 @@ namespace cortexia::ui
 
     ModKnob::~ModKnob() { stopTimer(); }
 
+    void ModKnob::setLabel (const juce::String& text)
+    {
+        if (text != label)
+        {
+            label = text;
+            slider.setTitle (label.isEmpty() ? juce::String (params::def (index).name) : params::def (index).name + (": " + label));
+            repaint();
+        }
+    }
+
     void ModKnob::resized()
     {
         // Dial and caption stay together however tall the cell is.
@@ -169,6 +179,8 @@ namespace cortexia::ui
         juce::PopupMenu menu;
         menu.addSectionHeader (params::def (index).name);
         menu.addItem (1, "Reset to default");
+        if (onRename)
+            menu.addItem (2, "Rename...");
         for (size_t i = 0; i < connections.size(); ++i)
         {
             juce::PopupMenu sub;
@@ -187,6 +199,11 @@ namespace cortexia::ui
                 if (r == 1)
                 {
                     safe->slider.setValue (safe->slider.getDoubleClickReturnValue(), juce::sendNotificationSync);
+                    return;
+                }
+                if (r == 2)
+                {
+                    safe->onRename();
                     return;
                 }
                 auto c = copy[static_cast<size_t> ((r - 100) / 10)];

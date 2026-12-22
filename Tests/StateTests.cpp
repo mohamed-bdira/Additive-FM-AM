@@ -41,6 +41,8 @@ struct StateTests final : juce::UnitTest
             a.state.setMseg (2, { { { 0.0f, 0.25f, 0.5f }, { 0.3f, 1.0f, -0.5f }, { 1.0f, 0.1f, 0.0f } } });
             const ModSlot slot { ModSource::Lfo2, true, static_cast<std::int16_t> (params::engB_wt_pos), -0.35f };
             a.state.matrix.setSlot (31, slot);
+            a.state.setMacroName (4, " Tension ");
+            b.state.setMacroName (0, "Left over");
 
             juce::MemoryBlock data;
             a.getStateInformation (data);
@@ -55,6 +57,8 @@ struct StateTests final : juce::UnitTest
             expectEquals (b.state.spectralCurve[40].load(), 1.5f);
             expect (b.state.getMseg (2).nodes == a.state.getMseg (2).nodes);
             expect (b.state.matrix.getSlot (31) == slot);
+            expectEquals (b.state.getMacroName (4), juce::String ("Tension"));
+            expect (b.state.getMacroName (0).isEmpty());
         }
 
         beginTest ("A preset file cannot pull in other files");

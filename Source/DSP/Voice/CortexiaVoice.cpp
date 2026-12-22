@@ -24,8 +24,9 @@ namespace cortexia
 
     CortexiaVoice::CortexiaVoice() = default;
 
-    void CortexiaVoice::prepare (double sr)
+    void CortexiaVoice::prepare (double sr, int voiceIndex)
     {
+        random.setSeed (0x5eed + voiceIndex);   // the same performance always bounces to the same audio
         sampleRate = sr;
         engineB.prepare (sr);
         reset();

@@ -1,6 +1,7 @@
 #include "DSP/Engines/FactoryWavetables.h"
 #include "State/FactoryPresets.h"
 #include "TestHelpers.h"
+#include <thread>
 
 using namespace testing;
 
@@ -12,9 +13,9 @@ struct PresetTests final : juce::UnitTest
     {
         const auto& all = factory::getPresets();
 
-        beginTest ("Fifty presets with unique names and valid content");
+        beginTest ("Presets have unique names, valid content and four named macros");
         {
-            expectEquals ((int) all.size(), 50);
+            expectGreaterOrEqual ((int) all.size(), 80);
             juce::StringArray names;
             for (const auto& p : all)
             {
@@ -24,8 +25,21 @@ struct PresetTests final : juce::UnitTest
                     expect (s.value >= params::def (s.param).min && s.value <= params::def (s.param).max, juce::String (p.name) + ": " + params::def (s.param).id);
                 for (const auto& m : p.mods)
                     expect (params::isModulatable (m.dest), juce::String (p.name) + ": " + params::def (m.dest).id);
+                expectEquals ((int) p.macros.size(), 4, p.name);
+                size_t slots = p.mods.size();
+                juce::StringArray labels;
+                for (const auto& m : p.macros)
+                {
+                    labels.addIfNotAlreadyThere (m.name);
+                    expect (juce::String (m.name).length() <= 16, m.name);
+                    slots += m.targets.size();
+                    for (const auto& t : m.targets)
+                        expect (params::isModulatable (t.dest), juce::String (p.name) + ": " + params::def (t.dest).id);
+                }
+                expectEquals (labels.size(), 4, p.name);
+                expect (slots <= (size_t) kMaxModSlots, p.name);
             }
-            expectEquals (names.size(), 50);
+            expectEquals (names.size(), (int) all.size());
         }
 
         beginTest ("Every preset plays: audible, finite, controlled, and silent again after release");
@@ -59,3 +73,96 @@ struct PresetTests final : juce::UnitTest
 };
 
 static PresetTests presetTests;
+
+struct MacroTests final : juce::UnitTest
+{
+    MacroTests() : UnitTest ("Preset macros", "macro") {}
+
+    // Band energies in dB: eight stretches of a held and released note by 20 half-octaves
+    using Fingerprint = std::array<float, 160>;
+
+    static Fingerprint fingerprint (int index, int macro, bool low, double& level)
+    {
+        CortexiaAudioProcessor p;
+        p.presets.loadPreset (index);
+        if (macro >= 0)
+            setParam (p, params::macro_1 + macro, 1.0f);
+        const int root = low ? 36 : 57;
+        const auto out = render (p, 8 * 16384, { on (0, root), on (0, root + 7), off (5 * 16384, root), off (5 * 16384, root + 7) }, 48000.0, 512);
+
+        Fingerprint f {};
+        juce::dsp::FFT fft (14);
+        level = 0.0;
+        for (int t = 0; t < 8; ++t)
+        {
+            std::vector<float> d (32768, 0.0f);
+            for (int i = 0; i < 16384; ++i)
+                d[(size_t) i] = 0.5f * (out.getSample (0, t * 16384 + i) + out.getSample (1, t * 16384 + i));
+            level = std::max (level, (double) out.getRMSLevel (0, t * 16384, 16384));
+            fft.performFrequencyOnlyForwardTransform (d.data(), true);
+            for (int b = 0; b < 20; ++b)
+            {
+                const int from = (int) (30.0 * std::pow (2.0, b * 0.5) * 16384 / 48000.0), to = (int) (30.0 * std::pow (2.0, (b + 1) * 0.5) * 16384 / 48000.0);
+                float sum = 0.0f;
+                for (int k = from; k < std::min (to, 8192); ++k)
+                    sum += d[(size_t) k] * d[(size_t) k];
+                f[(size_t) (t * 20 + b)] = 10.0f * std::log10 (sum + 1.0f);
+            }
+        }
+        return f;
+    }
+
+    static float distance (const Fingerprint& a, const Fingerprint& b)
+    {
+        float sum = 0.0f;
+        for (size_t i = 0; i < a.size(); ++i)
+            sum += std::abs (a[i] - b[i]);
+        return sum / (float) a.size();
+    }
+
+    static juce::String checkMacros (const factory::Preset& preset, int index)
+    {
+        const bool low = juce::String (preset.category) == "Bass";
+        double reference = 0.0;
+        const auto a = fingerprint (index, -1, low, reference);
+        juce::String report;
+        for (int m = 0; m < (int) preset.macros.size(); ++m)
+        {
+            double level = 0.0;
+            const auto c = fingerprint (index, m, low, level);
+            const float change = distance (a, c);
+            const double db = juce::Decibels::gainToDecibels (level / reference);
+            if (change < 0.5f || std::abs (db) > 12.0 || level > 0.7)
+                report << preset.name << " / " << preset.macros[(size_t) m].name << ": change " << juce::String (change, 2)
+                       << ", level " << juce::String (db, 1) << " dB\n";
+        }
+        return report;
+    }
+
+    void runTest() override
+    {
+        const auto& all = factory::getPresets();
+
+        beginTest ("Every macro of every preset changes the sound without breaking its level");
+        {
+            // Compares how the energy is spread over time and frequency. Renders repeat exactly, so
+            // any difference comes from the macro.
+            std::vector<juce::String> problems ((size_t) all.size());
+            std::atomic<int> next { 0 };
+            const auto work = [&]
+            {
+                for (int i = next++; i < (int) all.size(); i = next++)
+                    problems[(size_t) i] = checkMacros (all[(size_t) i], i + 1);
+            };
+            std::vector<std::thread> threads;
+            for (unsigned t = 0; t < std::max (1u, std::thread::hardware_concurrency()); ++t)
+                threads.emplace_back (work);
+            for (auto& t : threads)
+                t.join();
+            for (const auto& p : problems)
+                expect (p.isEmpty(), p);
+        }
+    }
+};
+
+static MacroTests macroTests;

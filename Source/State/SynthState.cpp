@@ -57,6 +57,18 @@ namespace cortexia
         msegs[static_cast<size_t> (index)] = std::move (shape);
     }
 
+    juce::String SynthState::getMacroName (int index) const
+    {
+        const juce::ScopedLock sl (editLock);
+        return macroNames[static_cast<size_t> (index)];
+    }
+
+    void SynthState::setMacroName (int index, const juce::String& name)
+    {
+        const juce::ScopedLock sl (editLock);
+        macroNames[static_cast<size_t> (index)] = name.trim().substring (0, 24);
+    }
+
     void SynthState::loadFactoryWavetable (int index)
     {
         const auto names = wavetables::getFactoryNames();
@@ -150,6 +162,8 @@ namespace cortexia
         for (int i = 0; i < kSpectralCurveSize; ++i)
             setCurvePoint (i, 1.0f);
         matrix.clear();
+        for (int m = 0; m < kNumMacros; ++m)
+            setMacroName (m, {});
         loadFactoryWavetable (0);
         setMseg (0, MsegShape::sine());
         setMseg (1, MsegShape::triangle());
@@ -191,6 +205,14 @@ namespace cortexia
                 e->addTextElement (juce::Base64::toBase64 (packed.getData(), packed.getDataSize()));
             }
         }
+
+        for (int m = 0; m < kNumMacros; ++m)
+            if (const auto name = getMacroName (m); name.isNotEmpty())
+            {
+                auto* e = xml->createNewChildElement ("Macro");
+                e->setAttribute ("index", m);
+                e->setAttribute ("name", name);
+            }
 
         auto* mods = xml->createNewChildElement ("ModMatrix");
         for (int i = 0; i < kMaxModSlots; ++i)
@@ -254,6 +276,10 @@ namespace cortexia
                 shape.nodes.push_back ({ values[i], values[i + 1], values[i + 2] });
             setMseg (index, std::move (shape));
         }
+
+        for (auto* e : xml->getChildWithTagNameIterator ("Macro"))
+            if (const int index = e->getIntAttribute ("index", -1); juce::isPositiveAndBelow (index, kNumMacros))
+                setMacroName (index, e->getStringAttribute ("name"));
 
         if (auto* mods = xml->getChildByName ("ModMatrix"))
             for (auto* e : mods->getChildWithTagNameIterator ("Slot"))
