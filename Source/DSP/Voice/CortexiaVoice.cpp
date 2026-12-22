@@ -28,6 +28,10 @@ namespace cortexia
     {
         random.setSeed (0x5eed + voiceIndex);   // the same performance always bounces to the same audio
         sampleRate = sr;
+        // Bit-reversed, so that any number of neighbouring voices spreads evenly over a hop
+        static_assert (kHopSubBlocks == 8);
+        static constexpr int order[] { 0, 4, 2, 6, 1, 5, 3, 7 };
+        spectralSlot = order[voiceIndex % kHopSubBlocks];
         engineB.prepare (sr);
         reset();
     }
@@ -72,7 +76,7 @@ namespace cortexia
         filter1.reset();
         resonator.reset();
         partialMags.fill (0.0f);
-        spectral.reset();
+        spectral.reset (spectralSlot);
         compensated = ctx.compensated;
         subBlockIndex = drain = 0;
         for (auto& d : delays)
@@ -226,7 +230,7 @@ namespace cortexia
         w.f0 = f0A;
 
         // The upper partials only matter when a new iFFT frame is due.
-        const bool hop = compensated && subBlockIndex % kHopSubBlocks == 0;
+        const bool hop = compensated && spectral.isFrameDue (subBlockIndex);
         const int numPartials = std::min (static_cast<int> (std::ceil (w.partials)), kMaxPartials);
         SpectralWarps::computeMagnitudes (*ctx.state, w, partialMags.data(), hop ? std::max (numPartials, kSimdPartials) : kSimdPartials);
 
@@ -251,7 +255,7 @@ namespace cortexia
         }
 
         if (hop)
-            spectral.synthesizeHop (copies.data(), unison, partialMags.data(), numPartials, w.prism, sampleRate);
+            spectral.synthesize (subBlockIndex, copies.data(), unison, partialMags.data(), numPartials, w.prism, sampleRate);
 
         const auto& shift = SpectralWarps::prismShift();
         for (int u = 0; u < unison; ++u)

@@ -154,6 +154,41 @@ struct Benchmark final : juce::UnitTest
         expect (times[times.size() / 2] < block);
     }
 
+    // The heaviest single block, which is what causes dropouts at small buffer sizes. The same
+    // performance runs several times and each block keeps its fastest time, so that interruptions by
+    // other programs do not count.
+    void measurePeaks (const juce::String& title, int voices, const std::function<void (CortexiaAudioProcessor&)>& setup)
+    {
+        constexpr int size = 64, onset = 16, total = 400, runs = 16;
+        std::vector<double> best (total, 1.0);
+        CortexiaAudioProcessor p;
+        makeNeutral (p);
+        setParam (p, params::polyphony, 16.0f);
+        setup (p);
+        p.setPlayConfigDetails (0, 2, 48000.0, size);
+        juce::AudioBuffer<float> buffer (2, size);
+        juce::MidiBuffer chord, none;
+        for (int v = 0; v < voices; ++v)
+            chord.addEvent (juce::MidiMessage::noteOn (1, 36 + v * 3, 0.8f), 0);
+        for (int r = 0; r < runs; ++r)
+        {
+            p.prepareToPlay (48000.0, size);
+            for (size_t b = 0; b < total; ++b)
+            {
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                p.processBlock (buffer, b == 0 ? chord : none);
+                best[b] = std::min (best[b], juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0));
+            }
+        }
+        const auto percent = [] (double seconds) { return juce::String (100.0 * seconds * 48000.0 / size, 1).paddedLeft (' ', 6) + "%"; };
+        const double first = *std::max_element (best.begin(), best.begin() + onset), later = *std::max_element (best.begin() + onset, best.end());
+        double mean = 0.0;
+        for (size_t b = onset; b < total; ++b)
+            mean += best[b] / (total - onset);
+        logMessage ("  " + title.paddedRight (' ', 46) + "average " + percent (mean) + "   worst block " + percent (later) + "   worst at the start of a chord " + percent (first));
+        expect (later > 0.0);
+    }
+
     void runTest() override
     {
         beginTest ("Share of one core at 48 kHz, 256-sample blocks");
@@ -185,6 +220,21 @@ struct Benchmark final : juce::UnitTest
             setParam (p, params::engB_unison_v, 16.0f);
             setParam (p, params::oversampling, 2.0f);
         });
+
+        beginTest ("Peaks at 48 kHz, 64-sample blocks");
+        const auto additive = [] (CortexiaAudioProcessor& p) { setParam (p, params::engA_partials, 512.0f); };
+        measurePeaks ("Overhead, no engines, 8 voices", 8, off);
+        measurePeaks ("Additive, 512 partials, 4 voices", 4, additive);
+        measurePeaks ("Additive, 512 partials, 8 voices", 8, additive);
+        measurePeaks ("Additive, 512 partials, 16 voices", 16, additive);
+        measurePeaks ("Additive, 512 partials, 8 unison, 16 voices", 16, [additive] (auto& p) { additive (p); setParam (p, params::engA_unison_v, 8.0f); });
+        measurePeaks ("Master FX rack, 1 voice", 1, [off] (auto& p)
+        {
+            off (p);
+            for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::limiter_enable })
+                setParam (p, id, 1.0f);
+        });
+        measurePeaks ("Everything, 16 voices", 16, full);
     }
 };
 

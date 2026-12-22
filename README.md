@@ -51,7 +51,7 @@ plugin folder. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD 
 `engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `arp`, `analysis`, `realtime`. The UI tests need a
 display, or `xvfb-run` on Linux.
 
-`CortexiaTests bench` measures CPU load per audio block.
+`CortexiaTests bench` measures CPU load per audio block, and the worst block at small buffer sizes.
 
 ## Using it
 
@@ -96,6 +96,8 @@ the brief would not compile or would sound wrong:
 - **iFFT scaling and phase.** The spectral frames are scaled by N/4, because N/2 would play the upper
   partials twice as loud as the lower ones. The alternating sign follows the absolute bin number, and phase is
   integrated exactly, so partials stay in tune and in phase during pitch bends.
+- **Even load.** Voices take turns with their iFFTs, one time slot each, and a new note spreads its first
+  frames over the 256 samples before it is heard. Otherwise a chord's work would land in a single block.
 - **SIMD oscillator drift.** JUCE's `SIMDRegister` has no `sqrt`, so amplitude is corrected with a Newton step.
 - **Wavetable mip level** is chosen from the number of harmonics that fit below Nyquist. The formula in the
   brief aliases without oversampling.

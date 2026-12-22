@@ -14,7 +14,8 @@ namespace cortexia
     // Timing: a frame written now covers the next 1024 output samples and is centred 512 ahead. The
     // rest of the voice runs kIfftHopSize samples late, so that centre is 256 samples ahead of the
     // note's own clock. Phases are integrated exactly up to now and extrapolated only over those
-    // 256 samples, which keeps partial 17 locked to partial 16 even while the pitch moves.
+    // 256 samples, which keeps partial 17 locked to partial 16 even while the pitch moves. Because the
+    // phase is exact at any centre, frames may sit anywhere in time without changing the sound.
     class SpectralIfftEngine
     {
     public:
@@ -33,26 +34,25 @@ namespace cortexia
             SpectralWarps::prismShift();
         }
 
-        void reset() noexcept
+        // slot (0 .. kHopSubBlocks - 1) is the sub-block within each hop in which this engine does its
+        // work. Voices with different slots take turns, so their transforms never pile up.
+        void reset (int newSlot) noexcept
         {
             ringL.fill (0.0f);
             ringR.fill (0.0f);
             readPos = 0;
-            firstHop = true;
+            slot = newSlot;
         }
 
-        // Call every kIfftHopSize samples, before reading.
-        void synthesizeHop (const UnisonCopy* copies, int numCopies, const float* mags, int numPartials,
-                            float prism, double sampleRate) noexcept
+        // Whether synthesize() has something to do in this sub-block, counted from the note's start.
+        bool isFrameDue (int subBlock) const noexcept { return frameStart (subBlock) != kNothing; }
+
+        // Call at most once per sub-block, before reading.
+        void synthesize (int subBlock, const UnisonCopy* copies, int numCopies, const float* mags, int numPartials,
+                         float prism, double sampleRate) noexcept
         {
-            // A note's first hop also needs the two frames that would already overlap it.
-            if (firstHop)
-            {
-                synthesizeFrame (copies, numCopies, mags, numPartials, prism, sampleRate, -2 * kIfftHopSize);
-                synthesizeFrame (copies, numCopies, mags, numPartials, prism, sampleRate, -kIfftHopSize);
-                firstHop = false;
-            }
-            synthesizeFrame (copies, numCopies, mags, numPartials, prism, sampleRate, 0);
+            if (const int start = frameStart (subBlock); start != kNothing)
+                synthesizeFrame (copies, numCopies, mags, numPartials, prism, sampleRate, start * kSubBlockSize);
         }
 
         // Adds to the outputs.
@@ -69,6 +69,22 @@ namespace cortexia
         }
 
     private:
+        static constexpr int kNothing = 1000;
+
+        // Where the frame due now begins, in sub-blocks from now. Regular frames begin now and come once
+        // per hop. A new note also needs the two or three before them that reach past the first hop.
+        // Nothing is heard until then (see Timing), so they are spread out over it.
+        int frameStart (int subBlock) const noexcept
+        {
+            if (subBlock % kHopSubBlocks == slot)
+                return 0;
+            if (subBlock < kHopSubBlocks)
+                for (int back = 1; back <= (slot > 0 ? 3 : 2); ++back)
+                    if ((slot + 3 * back) % kHopSubBlocks == subBlock)
+                        return slot - back * kHopSubBlocks - subBlock;
+            return kNothing;
+        }
+
         static constexpr int kTaps = 5;
         static constexpr int kKernelSteps = 512;
 
@@ -220,7 +236,6 @@ namespace cortexia
         alignas (32) std::array<float, kMaxPartials> cycles {}, binPos {}, amp {}, re {}, im {};
         alignas (32) std::array<juce::dsp::Complex<float>, kIfftSize> spectrum {}, frame {};
         alignas (32) std::array<float, kIfftSize> ringL {}, ringR {};
-        int readPos = 0;
-        bool firstHop = true;
+        int readPos = 0, slot = 0;
     };
 }

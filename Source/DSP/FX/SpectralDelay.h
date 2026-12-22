@@ -75,9 +75,9 @@ namespace cortexia
                 }
 
                 position = (position + 1) & (kSize - 1);
-                if ((position & (kHop - 1)) == 0)
-                    for (auto& ch : channels)
-                        blurFrame (ch, s.blur);
+                // The two sides take turns, half a hop apart, to keep the load even.
+                if ((position & (kHop / 2 - 1)) == 0)
+                    blurFrame (channels[(position & (kHop / 2)) != 0 ? 1 : 0], s.blur);
             }
             mix = s.mix;
         }

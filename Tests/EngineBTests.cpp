@@ -18,6 +18,28 @@ struct EngineBTests final : juce::UnitTest
 
     void runTest() override
     {
+        beginTest ("This processor's fast table reader matches the plain one");
+        {
+            juce::Random r (4);
+            constexpr int stride = kWavetableSize + 4, n = 4096;
+            std::vector<float> table ((size_t) stride * 3 + 1), phase (n), mix (n), gain (n), l (n, 0.1f), rr (n, -0.1f), l2 (l), r2 (rr);
+            std::vector<int> offset (n);
+            for (auto& v : table) v = r.nextFloat() * 2.0f - 1.0f;
+            for (size_t i = 0; i < n; ++i)
+            {
+                phase[i] = i == 0 ? 0.0f : i == 1 ? 0.99999994f : r.nextFloat();
+                mix[i] = r.nextFloat();
+                gain[i] = r.nextFloat();
+                offset[i] = stride * r.nextInt (2);
+            }
+            addBlended (table.data() + 1, offset.data(), stride, phase.data(), mix.data(), gain.data(), 0.7f, 0.3f, l.data(), rr.data(), n);
+            addBlendedPlain (table.data() + 1, offset.data(), stride, phase.data(), mix.data(), gain.data(), 0.7f, 0.3f, l2.data(), r2.data(), n);
+            float worst = 0.0f;
+            for (size_t i = 0; i < n; ++i)
+                worst = std::max ({ worst, std::abs (l[i] - l2[i]), std::abs (rr[i] - r2[i]) });
+            expect (worst < 2.0e-6f, juce::String (worst, 9));
+        }
+
         beginTest ("Mips hold only the harmonics they promise");
         {
             const auto frames = wavetables::generate (0);

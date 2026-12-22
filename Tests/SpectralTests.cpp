@@ -54,6 +54,54 @@ struct SpectralTests final : juce::UnitTest
             }
         }
 
+        beginTest ("Every time slot gives the same exact output, held and gliding, from the first audible sample");
+        for (const double octaves : { 0.0, 0.01 })          // the glide is about a semitone per second
+            for (int slot = 0; slot < kHopSubBlocks; ++slot)
+            {
+                // Runs the engine alone. Its output is the note's own clock, one hop late.
+                constexpr int blocks = 160, n = blocks * kSubBlockSize, partials = 60;
+                constexpr double sr = 48000.0;
+                auto engine = std::make_unique<SpectralIfftEngine>();
+                engine->reset (slot);
+                std::array<float, kMaxPartials> mags {};
+                for (int k = kSimdPartials; k < partials; ++k)
+                    mags[(size_t) k] = 1.0f / (float) (k + 1);
+                std::vector<float> l ((size_t) n, 0.0f), r ((size_t) n, 0.0f);
+                std::vector<double> phase ((size_t) n + 1, 0.0);
+                SpectralIfftEngine::UnisonCopy copy;
+                copy.gainL = 1.0f;
+                copy.gainR = 0.5f;
+                int frames = 0;
+                for (int b = 0; b < blocks; ++b)
+                {
+                    copy.f0 = (float) (150.0 * std::pow (2.0, octaves * b / blocks));
+                    frames += engine->isFrameDue (b) ? 1 : 0;
+                    engine->synthesize (b, &copy, 1, mags.data(), partials, 0.0f, sr);
+                    engine->read (l.data() + b * kSubBlockSize, r.data() + b * kSubBlockSize, kSubBlockSize);
+                    for (int i = 0; i < kSubBlockSize; ++i)
+                        phase[(size_t) (b * kSubBlockSize + i + 1)] = phase[(size_t) (b * kSubBlockSize + i)] + (double) copy.f0 / sr;
+                    copy.harmonicPhase = phase[(size_t) ((b + 1) * kSubBlockSize)];
+                }
+                double error = 0.0, power = 0.0, early = 0.0, side = 0.0;
+                for (int i = kIfftHopSize; i < n; ++i)
+                {
+                    double ref = 0.0;
+                    for (int k = kSimdPartials + 1; k <= partials; ++k)
+                        ref += std::sin (juce::MathConstants<double>::twoPi * std::fmod (phase[(size_t) (i - kIfftHopSize)] * k, 1.0)) / k;
+                    const double e = juce::square (l[(size_t) i] - ref);
+                    error += e;
+                    early += i < 2 * kIfftHopSize ? e : 0.0;
+                    power += ref * ref;
+                    side = std::max (side, std::abs (0.5 * l[(size_t) i] - (double) r[(size_t) i]));
+                }
+                const double db = juce::Decibels::gainToDecibels (std::sqrt (error / power), -200.0);
+                const double earlyDb = juce::Decibels::gainToDecibels (std::sqrt (early / power * (n - kIfftHopSize) / kIfftHopSize), -200.0);
+                logMessage ("  " + juce::String (octaves > 0.0 ? "gliding" : "held") + ", slot " + juce::String (slot) + ": residual " + juce::String (db, 1) + " dB, first hop " + juce::String (earlyDb, 1) + " dB");
+                expect (db < (octaves > 0.0 ? -25.0 : -50.0) && earlyDb < (octaves > 0.0 ? -20.0 : -50.0));
+                expect (side < 1.0e-3);
+                expect (frames <= blocks / kHopSubBlocks + 3);
+            }
+
         beginTest ("Morph blends every partial from one shape to the other, and can be modulated");
         {
             // Partials on both sides of the bank/iFFT border
