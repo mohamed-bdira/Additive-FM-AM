@@ -17,7 +17,6 @@ namespace cortexia::ui
         setVisible (false);
 
         searchBox.setFont (font (16.0f));
-        searchBox.setTextToShowWhenEmpty ("Search names, categories and tags", colours::dim);
         searchBox.setIndents (10, 7);
         searchBox.setTitle ("Search presets");
         searchBox.onTextChange = [this] { refresh(); };
@@ -53,8 +52,16 @@ namespace cortexia::ui
         list.setModel (this);
         list.setRowHeight (31);
         list.setTitle ("Presets");
-        list.setColour (juce::ListBox::backgroundColourId, colours::well);
+        tint (list, juce::ListBox::backgroundColourId, colours::well);
         addAndMakeVisible (list);
+        lookAndFeelChanged();
+    }
+
+    // The search box keeps its own copies of these two colours.
+    void PresetBrowser::lookAndFeelChanged()
+    {
+        searchBox.setTextToShowWhenEmpty ("Search names, categories and tags", colours::dim);
+        searchBox.applyColourToAllText (colours::text);
     }
 
     PresetBrowser::~PresetBrowser()
@@ -230,7 +237,7 @@ namespace cortexia::ui
         g.setColour (colours::text);
         g.drawText (i.name, kStarWidth, 0, 230, h, juce::Justification::centredLeft);
         g.setFont (font (13.5f));
-        g.setColour (colours::filter);
+        g.setColour (selected ? colours::text : colours::filter);
         g.drawText (i.category, kStarWidth + 240, 0, 80, h, juce::Justification::centredLeft);
         g.setColour (colours::dim);
         g.drawText (i.tags.joinIntoString (", "), kStarWidth + 330, 0, w - kStarWidth - 345, h, juce::Justification::centredLeft);

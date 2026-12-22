@@ -32,7 +32,7 @@ namespace cortexia::ui
     class ModKnob final : public juce::Component, public juce::DragAndDropTarget, private juce::Timer
     {
     public:
-        ModKnob (CortexiaAudioProcessor&, int paramIndex, juce::String label, juce::Colour accent);
+        ModKnob (CortexiaAudioProcessor&, int paramIndex, juce::String label, const juce::Colour& accent);
         ~ModKnob() override;
 
         void resized() override;

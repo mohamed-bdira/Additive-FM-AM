@@ -3,7 +3,7 @@
 
 namespace cortexia::ui
 {
-    juce::Colour sourceColour (ModSource s)
+    const juce::Colour& sourceColour (ModSource s)
     {
         if (s >= ModSource::Env1 && s <= ModSource::Env3)     return colours::envelope;
         if (s >= ModSource::Lfo1 && s <= ModSource::Lfo4)     return colours::lfo;
@@ -29,7 +29,9 @@ namespace cortexia::ui
 
     juce::Font font (float height, bool strong) { return juce::Font (juce::FontOptions (typeface (strong)).withHeight (height)); }
 
-    CortexiaLookAndFeel::CortexiaLookAndFeel()
+    CortexiaLookAndFeel::CortexiaLookAndFeel() { applyPalette(); }
+
+    void CortexiaLookAndFeel::applyPalette()
     {
         using namespace colours;
         setColour (juce::ResizableWindow::backgroundColourId, background);
@@ -37,7 +39,7 @@ namespace cortexia::ui
         setColour (juce::ComboBox::arrowColourId, dim);
         setColour (juce::Label::textColourId, text);
         setColour (juce::TextButton::textColourOffId, text);
-        setColour (juce::TextButton::textColourOnId, background);
+        setColour (juce::TextButton::textColourOnId, well);
         setColour (juce::TextButton::buttonColourId, raised);
         setColour (juce::TextButton::buttonOnColourId, filter);
         setColour (juce::ToggleButton::textColourId, text);
@@ -77,7 +79,7 @@ namespace cortexia::ui
         const bool hot = s.isMouseOverOrDragging() || s.hasKeyboardFocus (true);
 
         const float body = radius * 0.72f;
-        g.setColour (hot ? colours::raised.brighter (0.12f) : colours::raised);
+        g.setColour (hot ? lift (colours::raised, 0.08f) : colours::raised);
         g.fillEllipse (juce::Rectangle<float> (body * 2.0f, body * 2.0f).withCentre (centre));
 
         const juce::PathStrokeType stroke (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt);
@@ -99,7 +101,7 @@ namespace cortexia::ui
         }
 
         const auto dir = juce::Point<float> (std::sin (angle), -std::cos (angle));
-        g.setColour (hot ? juce::Colours::white : colours::text);
+        g.setColour (hot ? colours::bright : colours::text);
         g.drawLine ({ centre + dir * (body * 0.35f), centre + dir * (body * 0.92f) }, 2.2f);
     }
 
@@ -112,14 +114,14 @@ namespace cortexia::ui
         const float zeroX = s.getMinimum() < 0.0 ? r.getX() + r.getWidth() * static_cast<float> (s.valueToProportionOfLength (0.0)) : r.getX();
         g.setColour (s.findColour (juce::Slider::trackColourId));
         g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (std::min (zeroX, pos), r.getY(), std::max (zeroX, pos), r.getBottom()), 2.0f);
-        g.setColour (s.isMouseOverOrDragging() || s.hasKeyboardFocus (true) ? juce::Colours::white : colours::text);
+        g.setColour (s.isMouseOverOrDragging() || s.hasKeyboardFocus (true) ? colours::bright : colours::text);
         g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ pos, r.getCentreY() }));
     }
 
     void CortexiaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& c, bool over, bool down)
     {
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (c.brighter (down ? 0.25f : over ? 0.12f : 0.0f));
+        g.setColour (lift (c, down ? 0.16f : over ? 0.08f : 0.0f));
         g.fillRoundedRectangle (r, 4.0f);
         if (b.hasKeyboardFocus (true))
         {
@@ -177,7 +179,7 @@ namespace cortexia::ui
     void CortexiaLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
     {
         const auto r = juce::Rectangle<int> (w, h).toFloat().reduced (0.5f);
-        g.setColour (box.isMouseOver (true) ? colours::raised.brighter (0.1f) : colours::raised);
+        g.setColour (box.isMouseOver (true) ? lift (colours::raised, 0.07f) : colours::raised);
         g.fillRoundedRectangle (r, 4.0f);
         if (box.hasKeyboardFocus (true))
         {

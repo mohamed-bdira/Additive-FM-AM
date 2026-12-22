@@ -94,7 +94,7 @@ namespace cortexia::ui
             {
                 g.setColour (colour.withAlpha (0.18f));
                 g.strokePath (path, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved));
-                g.setColour (colour.brighter (0.6f));
+                g.setColour (lift (colour, 0.4f));
                 g.strokePath (path, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
             }
             else

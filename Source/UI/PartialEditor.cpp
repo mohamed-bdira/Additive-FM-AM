@@ -189,7 +189,7 @@ namespace cortexia::ui
                 (k <= active ? on : off).addRectangle (x0, h - top, std::max (0.8f, x1 - x0 - (x1 - x0 > 2.5f ? 1.0f : 0.0f)), top);
         }
         const auto body = morph ? colours::engineA.interpolatedWith (colours::filter, 0.65f) : colours::engineA;
-        g.setGradientFill ({ body, 0.0f, 0.0f, body.withMultipliedBrightness (0.45f), 0.0f, h, false });
+        g.setGradientFill ({ body, 0.0f, 0.0f, body.interpolatedWith (colours::well, 0.55f), 0.0f, h, false });
         g.fillPath (on);
         g.setColour (colours::line);
         g.fillPath (off);
@@ -217,7 +217,7 @@ namespace cortexia::ui
             const float amp = amps[static_cast<size_t> (hovered)].load();
             text = "Partial " + juce::String (hovered + 1) + "   " + (amp > 1.0e-5f ? juce::String (juce::Decibels::gainToDecibels (amp), 1) + " dB" : juce::String ("silent"));
             const float x0 = partialToX (static_cast<float> (hovered + 1)) * w, x1 = partialToX (static_cast<float> (hovered + 2)) * w;
-            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            g.setColour (colours::bright.withAlpha (0.16f));
             g.fillRect (x0, 0.0f, std::max (1.0f, x1 - x0), h);
         }
         g.setColour (colours::dim);

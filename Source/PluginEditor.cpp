@@ -8,6 +8,14 @@ CortexiaAudioProcessorEditor::CortexiaAudioProcessorEditor (CortexiaAudioProcess
     : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), sources (p), filters (p), macros (p), deck (p), browser (p)
 {
     typedNotes.fill (-1);
+    header.onTheme = [this] (int i)
+    {
+        theme::select (i);
+        followTheme();
+        if (const auto r = theme::save(); r.failed())
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Theme not remembered").withMessage (r.getErrorMessage())
+                                              .withButton ("OK").withAssociatedComponent (this), nullptr);
+    };
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (content);
     for (auto* c : std::initializer_list<juce::Component*> { &header, &engineA, &hub, &engineB, &sources, &filters, &macros, &deck })
@@ -56,8 +64,18 @@ void CortexiaAudioProcessorEditor::resized()
     overlay.setBounds (0, 0, kWidth, kHeight);
 }
 
+void CortexiaAudioProcessorEditor::followTheme()
+{
+    if (shownTheme == theme::current())
+        return;
+    shownTheme = theme::current();
+    lookAndFeel.applyPalette();
+    theme::refresh (*this);
+}
+
 void CortexiaAudioProcessorEditor::timerCallback()
 {
+    followTheme();      // another Cortexia window may have changed it
     const auto& s = hub.visualizer.getSnapshot();
     header.setReadout (s.activeVoices, s.cpuLoadPercent);
 }

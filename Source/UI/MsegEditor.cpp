@@ -199,7 +199,7 @@ namespace cortexia::ui
         fill.closeSubPath();
         g.setColour (colours::lfo.withAlpha (0.13f));
         g.fillPath (fill);
-        g.setColour (segment >= 0 ? colours::lfo.brighter (0.5f) : colours::lfo);
+        g.setColour (segment >= 0 ? lift (colours::lfo, 0.4f) : colours::lfo);
         g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
 
         for (int i = 0; i < static_cast<int> (shape.nodes.size()); ++i)
@@ -207,7 +207,7 @@ namespace cortexia::ui
             const auto& n = shape.nodes[static_cast<size_t> (i)];
             const float size = i == node ? 12.0f : 9.0f;
             const auto dot = juce::Rectangle<float> (size, size).withCentre (toScreen (n.time, n.value));
-            g.setColour (i == node ? juce::Colours::white : colours::well);
+            g.setColour (i == node ? colours::bright : colours::well);
             g.fillEllipse (dot);
             g.setColour (colours::lfo);
             g.drawEllipse (dot, 1.8f);

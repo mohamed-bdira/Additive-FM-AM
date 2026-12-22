@@ -1,10 +1,13 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <iostream>
+#include "UI/Theme.h"
 
 // Usage: CortexiaTests [category]. Benchmarks only run when asked for: CortexiaTests bench
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    const juce::TemporaryFile themeChoice (".txt");      // never the one in use on this computer
+    cortexia::ui::theme::setFile (themeChoice.getFile());
 
     struct Runner final : juce::UnitTestRunner
     {

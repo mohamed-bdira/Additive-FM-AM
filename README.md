@@ -50,7 +50,7 @@ plugin folder. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD 
 ## Tests
 
 `CortexiaTests` runs everything. Name one or more categories to run only those: `state`, `voice`,
-`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `arp`, `analysis`, `realtime`. The UI tests need a
+`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `theme`, `preset`, `macro`, `history`, `arp`, `analysis`, `realtime`. The UI and theme tests need a
 display, or `xvfb-run` on Linux.
 
 `CortexiaTests bench` measures CPU load per audio block, and the worst block at small buffer sizes.
@@ -61,6 +61,23 @@ display, or `xvfb-run` on Linux.
 - Draw in the partial editor to shape Engine A, and in the LFO editor to shape an LFO.
 - **Capture B → A** analyses what Engine B is playing and copies its spectrum to Engine A's partials.
 - The letter keys play notes when the window has focus.
+- The two-colored disc in the header opens the themes. Your choice is remembered and shared by every Cortexia window.
+
+## Themes
+
+| Theme | |
+|---|---|
+| Cortex | The default. Cyan and magenta on deep violet |
+| Nissl | A light theme for bright rooms, violet dye on pale tissue |
+| Golgi | Silver and amber on dark umber |
+| Brainbow | Every color at full strength on black, for the most contrast |
+| Scan | Orange and blue on gray, the easiest pair to tell apart if you are red-green color-blind |
+| Fluorescence | Green and red on deep blue |
+
+![Four of the themes](docs/images/themes.png)
+
+A theme is one line of 15 colors in `Source/UI/Theme.cpp`. The `theme` tests check that each one is readable and that
+the two engines, filters, envelopes, LFOs, macros and MIDI sources stay distinguishable.
 
 ## Source layout
 

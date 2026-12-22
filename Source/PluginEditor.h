@@ -26,13 +26,16 @@ public:
 
     cortexia::ui::DeckPanel& getDeck() noexcept { return deck; }
     cortexia::ui::PresetBrowser& getBrowser() noexcept { return browser; }
+    cortexia::ui::HeaderPanel& getHeader() noexcept { return header; }
     cortexia::ui::NeuralVisualizer& getVisualizer() noexcept { return hub.visualizer; }
 
 private:
     void timerCallback() override;
     void releaseTypedNotes();
+    void followTheme();
 
     CortexiaAudioProcessor& processor;
+    int shownTheme = (cortexia::ui::theme::load(), cortexia::ui::theme::current());     // before anything takes a colour
     cortexia::ui::CortexiaLookAndFeel lookAndFeel;
     juce::OpenGLContext openGl;
 
