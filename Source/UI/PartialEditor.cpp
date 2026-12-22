@@ -51,8 +51,42 @@ namespace cortexia::ui
         }
     }
 
+    static const char* const kAudioFiles = "*.wav;*.aif;*.aiff;*.flac;*.ogg";
+
+    bool PartialEditor::isInterestedInFileDrag (const juce::StringArray& files)
+    {
+        return files.size() == 1 && juce::File (files[0]).hasFileExtension ("wav;aif;aiff;flac;ogg");
+    }
+
+    void PartialEditor::filesDropped (const juce::StringArray& files, int, int)
+    {
+        fileOver = false;
+        importAudio (juce::File (files[0]));
+    }
+
+    void PartialEditor::importAudio (const juce::File& file)
+    {
+        const auto result = processor.importSpectrum (file, message);
+        if (result.failed())
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Audio not loaded").withMessage (result.getErrorMessage())
+                                              .withButton ("OK").withAssociatedComponent (this), nullptr);
+        repaint();
+    }
+
+    void PartialEditor::chooseAudio()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Read the partials of a recorded note", juce::File(), kAudioFiles);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [safe = juce::Component::SafePointer<PartialEditor> (this)] (const juce::FileChooser& fc)
+            {
+                if (safe != nullptr && fc.getResult().existsAsFile())
+                    safe->importAudio (fc.getResult());
+            });
+    }
+
     void PartialEditor::mouseDown (const juce::MouseEvent& e)
     {
+        message.clear();
         last = e.position;
         drawTo (last, last, e.mods.isPopupMenu());
     }
@@ -113,6 +147,15 @@ namespace cortexia::ui
         g.setColour (colours::well);
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
         view == View::Harmonics ? paintHarmonics (g) : paintCurve (g);
+        if (fileOver)
+        {
+            g.setColour (colours::well.withAlpha (0.85f));
+            g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+            g.setColour (colours::engineA);
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 4.0f, 2.0f);
+            g.setFont (font (17.0f, true));
+            g.drawText ("Drop to read this sound's partials", getLocalBounds(), juce::Justification::centred);
+        }
     }
 
     void PartialEditor::paintHarmonics (juce::Graphics& g)
@@ -133,7 +176,7 @@ namespace cortexia::ui
         g.setColour (colours::line);
         g.fillPath (off);
 
-        juce::String text = "Drag to draw partials, right-drag for 1/k";
+        auto text = message.isNotEmpty() ? message : juce::String ("Drag to draw partials, right-drag for 1/k, or drop in a sample");
         if (hovered >= 0)
         {
             const float amp = processor.state.partialAmps[static_cast<size_t> (hovered)].load();

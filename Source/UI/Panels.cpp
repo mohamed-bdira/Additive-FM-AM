@@ -308,11 +308,18 @@ namespace cortexia::ui
         const juce::StringArray names { "Sine", "Triangle", "Sawtooth", "Square", "Bright (1/sqrt k)", "Every third", "Octaves", "Random" };
         for (int i = 0; i < names.size(); ++i)
             menu.addItem (i + 1, names[i]);
+        menu.addSeparator();
+        menu.addItem (100, "From an audio file...");
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (shapes),
             [safe = juce::Component::SafePointer<EngineAPanel> (this)] (int r)
             {
                 if (safe == nullptr || r == 0)
                     return;
+                if (r == 100)
+                {
+                    safe->editor.chooseAudio();
+                    return;
+                }
                 auto& random = juce::Random::getSystemRandom();
                 for (int k = 1; k <= kMaxPartials; ++k)
                 {

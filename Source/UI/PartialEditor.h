@@ -6,7 +6,7 @@ namespace cortexia::ui
 {
     // Draws Engine A's 512 partial amplitudes, or its spectral filter curve. Drag to draw,
     // right-drag to restore (1/k for partials, flat for the curve).
-    class PartialEditor final : public juce::Component, private juce::Timer
+    class PartialEditor final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
     {
     public:
         enum class View { Harmonics, FilterCurve };
@@ -16,6 +16,14 @@ namespace cortexia::ui
 
         void setView (View);
         View getView() const noexcept { return view; }
+
+        // Audio files: dropped here, or picked in a file chooser
+        void importAudio (const juce::File&);
+        void chooseAudio();
+        bool isInterestedInFileDrag (const juce::StringArray&) override;
+        void fileDragEnter (const juce::StringArray&, int, int) override { fileOver = true; repaint(); }
+        void fileDragExit (const juce::StringArray&) override { fileOver = false; repaint(); }
+        void filesDropped (const juce::StringArray&, int, int) override;
 
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
@@ -38,5 +46,8 @@ namespace cortexia::ui
         juce::Point<float> last;
         int hovered = -1;
         size_t shownHash = 0;
+        bool fileOver = false;
+        juce::String message;       // what the last import heard, until the next edit
+        std::unique_ptr<juce::FileChooser> chooser;
     };
 }
