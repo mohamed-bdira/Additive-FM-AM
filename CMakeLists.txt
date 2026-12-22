@@ -66,7 +66,8 @@ if(MSVC)
     target_compile_options(cortexia_compile_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:/O2> /arch:AVX2 /fp:fast
         /wd4324) # padding added by alignas is intended
 else()
-    target_compile_options(cortexia_compile_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:-O3> -ffast-math)
+    # JUCE's number parsing returns NaN and infinity, which plain -ffast-math makes undefined.
+    target_compile_options(cortexia_compile_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:-O3> -ffast-math -fno-finite-math-only)
     if(APPLE)
         # Universal builds: only the Intel slice may see AVX2 flags.
         target_compile_options(cortexia_compile_flags INTERFACE

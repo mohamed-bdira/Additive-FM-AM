@@ -104,4 +104,18 @@ namespace testing
             m = std::max (m, std::abs (x[i] - x[i - 1]));
         return m;
     }
+
+    // Bessel function of the first kind, from its integral over one half turn. Apple's standard
+    // library has no std::cyl_bessel_j.
+    inline double besselJ (int order, double x)
+    {
+        constexpr int steps = 256;
+        double sum = 0.0;
+        for (int i = 0; i < steps; ++i)
+        {
+            const double t = juce::MathConstants<double>::pi * (i + 0.5) / steps;
+            sum += std::cos (order * t - x * std::sin (t));
+        }
+        return sum / steps;
+    }
 }

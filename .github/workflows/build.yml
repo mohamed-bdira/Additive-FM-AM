@@ -24,7 +24,7 @@ jobs:
       matrix:
         include:
           - { name: Linux, os: ubuntu-24.04, cmake: "" }
-          - { name: macOS, os: macos-15, cmake: "-DCMAKE_OSX_ARCHITECTURES='arm64;x86_64'" }
+          - { name: macOS, os: macos-15-intel, cmake: "-DCMAKE_OSX_ARCHITECTURES='arm64;x86_64'" }
           - { name: Windows, os: windows-2022, cmake: "-A x64" }
     defaults:
       run:
