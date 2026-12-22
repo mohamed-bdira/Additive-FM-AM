@@ -95,7 +95,7 @@ namespace cortexia::ui
     private:
         void showShapeMenu();
         ParamToggle power;
-        juce::TextButton harmonics { "Harmonics" }, curve { "Filter curve" }, shapes { "Shape" };
+        juce::TextButton harmonics { "Harmonics" }, morph { "Morph to" }, curve { "Filter curve" }, shapes { "Shape" };
         PartialEditor editor;
     };
 

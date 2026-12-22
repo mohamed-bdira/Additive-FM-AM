@@ -37,6 +37,7 @@ struct UiTests final : juce::UnitTest
             CortexiaAudioProcessor p;
             p.presets.loadPreset (2);
             setParam (p, params::engA_unison_v, 3.0f);
+            setParam (p, params::engA_morph, 0.4f);
             setParam (p, params::engB_wt_pos, 0.45f);
             setParam (p, params::engB_warp_amt, 0.2f);
             setParam (p, params::flt1_cutoff, 2600.0f);

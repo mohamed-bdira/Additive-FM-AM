@@ -75,11 +75,14 @@ namespace cortexia
         if (free (Additive))
         {
             const auto shape = donors[Additive]->partial;
+            const auto target = presets[static_cast<size_t> (random.nextInt (static_cast<int> (presets.size())))].partial;
             const float phase = random.nextFloat(), depth = 0.35f * random.nextFloat(), period = 2.0f + 14.0f * random.nextFloat();
             for (int k = 1; k <= kMaxPartials; ++k)
             {
                 float a = shape != nullptr ? shape (k) : 1.0f / static_cast<float> (k);
                 a *= 1.0f - depth * (0.5f + 0.5f * math::sinCycles (phase + std::fmod (static_cast<float> (k) / period, 1.0f)));
+                const float to = target != nullptr ? target (k) : 1.0f / static_cast<float> (k);
+                state.setMorphPartial (k - 1, math::lerp (state.morphAmps[static_cast<size_t> (k - 1)].load(), to, amount));
                 state.setPartial (k - 1, math::lerp (state.partialAmps[static_cast<size_t> (k - 1)].load(), a, amount));
             }
             for (int i = 0; i < kSpectralCurveSize; ++i)

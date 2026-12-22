@@ -38,6 +38,11 @@ namespace cortexia
         partialAmps[static_cast<size_t> (index)].store (std::clamp (amp, 0.0f, 1.0f), std::memory_order_relaxed);
     }
 
+    void SynthState::setMorphPartial (int index, float amp) noexcept
+    {
+        morphAmps[static_cast<size_t> (index)].store (std::clamp (amp, 0.0f, 1.0f), std::memory_order_relaxed);
+    }
+
     void SynthState::setCurvePoint (int index, float gain) noexcept
     {
         spectralCurve[static_cast<size_t> (index)].store (std::clamp (gain, 0.0f, 2.0f), std::memory_order_relaxed);
@@ -158,7 +163,10 @@ namespace cortexia
     void SynthState::resetToDefaults()
     {
         for (int k = 0; k < kMaxPartials; ++k)
-            setPartial (k, 1.0f / static_cast<float> (k + 1));   // sawtooth
+        {
+            setPartial (k, 1.0f / static_cast<float> (k + 1));                            // sawtooth
+            setMorphPartial (k, k % 2 == 0 ? 1.0f / static_cast<float> (k + 1) : 0.0f);   // square
+        }
         for (int i = 0; i < kSpectralCurveSize; ++i)
             setCurvePoint (i, 1.0f);
         matrix.clear();
@@ -176,7 +184,10 @@ namespace cortexia
     {
         Snapshot s;
         for (size_t i = 0; i < s.partials.size(); ++i)
+        {
             s.partials[i] = partialAmps[i].load (std::memory_order_relaxed);
+            s.morph[i] = morphAmps[i].load (std::memory_order_relaxed);
+        }
         for (size_t i = 0; i < s.curve.size(); ++i)
             s.curve[i] = spectralCurve[i].load (std::memory_order_relaxed);
         for (int i = 0; i < kMaxModSlots; ++i)
@@ -194,6 +205,9 @@ namespace cortexia
         for (size_t i = 0; i < to.partials.size(); ++i)
             if (! juce::exactlyEqual (from.partials[i], to.partials[i]))
                 setPartial (static_cast<int> (i), to.partials[i]);
+        for (size_t i = 0; i < to.morph.size(); ++i)
+            if (! juce::exactlyEqual (from.morph[i], to.morph[i]))
+                setMorphPartial (static_cast<int> (i), to.morph[i]);
         for (size_t i = 0; i < to.curve.size(); ++i)
             if (! juce::exactlyEqual (from.curve[i], to.curve[i]))
                 setCurvePoint (static_cast<int> (i), to.curve[i]);
@@ -219,6 +233,7 @@ namespace cortexia
     {
         juce::StringArray parts;
         if (a.partials != b.partials)                 parts.add ("Partials");
+        if (a.morph != b.morph)                       parts.add ("Morph target");
         if (a.curve != b.curve)                       parts.add ("Filter curve");
         if (! (a.mods == b.mods))                     parts.add ("Modulation");
         for (size_t i = 0; i < a.msegs.size(); ++i)
@@ -233,6 +248,7 @@ namespace cortexia
     {
         auto xml = std::make_unique<juce::XmlElement> ("SpectralData");
         xml->createNewChildElement ("Partials")->addTextElement (encodeFloats (partialAmps));
+        xml->createNewChildElement ("MorphPartials")->addTextElement (encodeFloats (morphAmps));
         xml->createNewChildElement ("FilterCurve")->addTextElement (encodeFloats (spectralCurve));
 
         for (int i = 0; i < kNumMsegs; ++i)
@@ -297,6 +313,10 @@ namespace cortexia
         if (auto* e = xml->getChildByName ("Partials"); e != nullptr && decodeFloats (e->getAllSubText(), values))
             for (int k = 0; k < kMaxPartials; ++k)
                 setPartial (k, k < static_cast<int> (values.size()) ? values[static_cast<size_t> (k)] : 0.0f);
+
+        if (auto* e = xml->getChildByName ("MorphPartials"); e != nullptr && decodeFloats (e->getAllSubText(), values))
+            for (int k = 0; k < kMaxPartials; ++k)
+                setMorphPartial (k, k < static_cast<int> (values.size()) ? values[static_cast<size_t> (k)] : 0.0f);
 
         if (auto* e = xml->getChildByName ("FilterCurve"); e != nullptr && decodeFloats (e->getAllSubText(), values))
             for (int i = 0; i < kSpectralCurveSize && i < static_cast<int> (values.size()); ++i)

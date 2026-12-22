@@ -129,6 +129,11 @@ namespace cortexia::factory
                     { env1_a, 8 }, { env1_r, 250 }, { lfo1_sync, kHalf }, { reverb_enable, 1 }, { reverb_mix, 0 } },
                   { { S::Lfo1, flt1_cutoff, 0.2f, true }, { S::Lfo1, engB_wt_pos, 0.3f, true } },
                   { { "Tone", { { flt1_cutoff, 0.35f } } }, { "Pressure", { { engB_warp_amt, 0.5f } } }, { "Resonance", { { flt1_res, 0.5f } } }, { "Space", { { reverb_mix, 0.4f } } } }, wobble },
+                { "Shape Shifter", "Bass", nullptr, twoSines,
+                  { { master_gain, -5 }, { engA_partials, 140 }, { engA_level, 1 }, { engB_enable, 0 }, { polyphony, 1 }, { glide_time, 30 }, { flt1_cutoff, 5000 }, { flt1_drive, 6 }, { env2_a, 1 }, { env2_d, 380 }, { env1_r, 110 }, { lfo1_sync, kQuarter },
+                    { reverb_enable, 1 }, { reverb_mix, 0 } },
+                  { { S::Env2, engA_morph, 0.7f }, { S::Lfo1, engA_morph, 0.25f } },
+                  { { "Morph", { { engA_morph, 0.6f } } }, { "Darken", { { flt1_cutoff, -0.4f } } }, { "Drive", { { flt1_drive, 0.7f } } }, { "Space", { { reverb_mix, 0.4f } } } }, wobble, vocal },
 
                 //------------------------------------------------------------------ Lead
                 { "Neon Supersaw", "Lead", nullptr, nullptr,
@@ -198,6 +203,11 @@ namespace cortexia::factory
                     { polyphony, 1 }, { glide_time, 45 }, { dist_enable, 1 }, { dist_drive, 10 }, { dist_mix, 0.5f }, { delay_enable, 1 }, { delay_mix, 0 } },
                   { { S::Env2, flt1_cutoff, 0.18f }, { S::Aftertouch, flt1_res, 0.3f } },
                   { { "Wah", { { flt1_cutoff, 0.25f } } }, { "Table", { { engB_wt_pos, -0.5f } } }, { "Drive", { { dist_drive, 0.5f }, { dist_mix, 0.4f } } }, { "Echo", { { delay_mix, 0.4f } } } } },
+                { "Open Mouth", "Lead", nullptr, hollow,
+                  { { master_gain, -4 }, { engA_partials, 120 }, { engA_level, 1 }, { engA_unison_v, 2 }, { engA_unison_det, 0.08f }, { engB_enable, 0 }, { polyphony, 1 }, { glide_time, 70 }, { env1_a, 12 }, { env1_r, 260 }, { env2_a, 140 }, { env2_d, 900 },
+                    { env2_s, 0.4f }, { lfo1_rate, 5.1f }, { delay_enable, 1 }, { delay_sync, kEighthD }, { delay_mix, 0.2f }, { chorus_enable, 1 }, { chorus_mix, 0 }, { reverb_enable, 1 }, { reverb_mix, 0.2f } },
+                  { { S::Env2, engA_morph, 0.9f }, { S::ModWheel, engA_morph, -0.6f }, { S::Lfo1, engA_fine, 0.05f, true } },
+                  { { "Close", { { engA_morph, -0.8f } } }, { "Chorus", { { chorus_mix, 0.6f } } }, { "Drive", { { flt1_drive, 0.8f } } }, { "Space", { { reverb_mix, 0.45f } } } }, nullptr, vocal },
 
                 //------------------------------------------------------------------ Pad
                 { "Aurora Cortex", "Pad", "Harmonic Sweep", strings,
@@ -270,6 +280,11 @@ namespace cortexia::factory
                     { flt1_res, 0.25f }, { flt1_drive, 6 }, { env1_a, 800 }, { env1_r, 1500 }, { lfo1_sync, k1Bar }, { reverb_enable, 1 }, { reverb_mix, 0.3f } },
                   { { S::Lfo1, flt1_cutoff, 0.2f, true } },
                   { { "Surface", { { flt1_cutoff, 0.4f } } }, { "Resonance", { { flt1_res, 0.55f } } }, { "Current", { { flt1_drive, 0.7f } } }, { "Space", { { reverb_mix, 0.5f } } } }, wobble },
+                { "Two Skies", "Pad", "Harmonic Sweep", strings,
+                  { { master_gain, -6 }, { engA_partials, 180 }, { engA_unison_v, 5 }, { engA_unison_det, 0.25f }, { engB_level, 0.25f }, { engB_wt_pos, 0.3f }, { engB_unison_v, 3 }, { flt1_cutoff, 7000 }, { env1_a, 900 }, { env1_r, 2000 }, { lfo1_rate, 0.09f },
+                    { lfo2_rate, 0.17f }, { reverb_enable, 1 }, { reverb_decay, 7 }, { reverb_mix, 0.4f } },
+                  { { S::Lfo1, engA_morph, 1 }, { S::Lfo2, engB_wt_pos, 0.3f, true } },
+                  { { "Darken", { { flt1_cutoff, -0.35f } } }, { "Morph speed", { { lfo1_rate, 0.45f } } }, { "Blur", { { engA_blur, 0.9f } } }, { "Space", { { reverb_mix, 0.45f } } } }, nullptr, organ },
 
                 //------------------------------------------------------------------ Keys
                 { "Neural EP", "Keys", nullptr, tines,
@@ -446,6 +461,11 @@ namespace cortexia::factory
                     { delay_enable, 1 }, { delay_time, 90 }, { delay_feedback, 0.8f }, { delay_blur, 1 }, { delay_mix, 0.5f }, { reverb_enable, 1 }, { reverb_mix, 0.3f } },
                   { { S::Lfo1, engA_level, 0.5f, true }, { S::Lfo1, engB_wt_pos, 0.8f }, { S::Lfo2, flt1_cutoff, 0.2f, true } },
                   { { "Tone", { { flt1_cutoff, 0.22f } } }, { "Grain", { { delay_blur, -0.8f } } }, { "Shift", { { engA_prism, 0.3f } } }, { "Space", { { reverb_mix, 0.45f } } } }, steps },
+                { "Phase Change", "Texture", nullptr, bells,
+                  { { master_gain, -7 }, { engA_partials, 300 }, { engA_unison_v, 4 }, { engA_unison_det, 0.3f }, { engB_enable, 0 }, { env1_a, 700 }, { env1_r, 3000 }, { lfo1_sync, kHalf }, { lfo2_rate, 0.07f }, { delay_enable, 1 }, { delay_sync, kEighthD },
+                    { delay_feedback, 0.65f }, { delay_blur, 0.7f }, { delay_mix, 0.35f }, { reverb_enable, 1 }, { reverb_decay, 9 }, { reverb_mix, 0.4f } },
+                  { { S::Lfo1, engA_morph, 0.9f }, { S::Lfo2, engA_prism, 0.05f, true } },
+                  { { "Darken", { { flt1_cutoff, -0.35f } } }, { "Freeze", { { engA_morph, 0.8f } } }, { "Prism", { { engA_prism, 0.4f } } }, { "Echo", { { delay_mix, 0.4f } } } }, steps, comb },
             };
         }
     }
@@ -479,6 +499,9 @@ namespace cortexia::factory
         if (preset.partial != nullptr)
             for (int k = 1; k <= kMaxPartials; ++k)
                 state.setPartial (k - 1, preset.partial (k));
+        if (preset.morph != nullptr)
+            for (int k = 1; k <= kMaxPartials; ++k)
+                state.setMorphPartial (k - 1, preset.morph (k));
         if (preset.wavetable != nullptr)
             state.loadFactoryWavetable (wavetables::indexOf (preset.wavetable));
         if (preset.lfo1 != nullptr)

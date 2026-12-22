@@ -26,8 +26,22 @@ namespace cortexia::ui
         startTimerHz (20);
     }
 
+    void PartialEditor::setAmp (int index, float amp) noexcept
+    {
+        view == View::MorphTarget ? processor.state.setMorphPartial (index, amp) : processor.state.setPartial (index, amp);
+    }
+
+    void PartialEditor::setShape (const std::function<float (int)>& fn)
+    {
+        for (int k = 1; k <= kMaxPartials; ++k)
+            setAmp (k - 1, fn (k));
+        message.clear();
+        repaint();
+    }
+
     void PartialEditor::setView (View v)
     {
+        message.clear();
         view = v;
         hovered = -1;
         repaint();
@@ -36,13 +50,14 @@ namespace cortexia::ui
     // Presets, capture and automation change the data behind our back, so compare what is shown.
     void PartialEditor::timerCallback()
     {
-        size_t hash = static_cast<size_t> (processor.apvts.getRawParameterValue ("engA_partials")->load());
+        size_t hash = std::bit_cast<std::uint32_t> (processor.apvts.getRawParameterValue ("engA_partials")->load() + processor.apvts.getRawParameterValue ("engA_morph")->load());
         const auto mix = [&hash] (const auto& values)
         {
             for (const auto& v : values)
                 hash = hash * 31 + std::bit_cast<std::uint32_t> (v.load (std::memory_order_relaxed));
         };
         mix (processor.state.partialAmps);
+        mix (processor.state.morphAmps);
         mix (processor.state.spectralCurve);
         if (hash != shownHash)
         {
@@ -66,7 +81,7 @@ namespace cortexia::ui
 
     void PartialEditor::importAudio (const juce::File& file)
     {
-        const auto result = processor.importSpectrum (file, message);
+        const auto result = processor.importSpectrum (file, view == View::MorphTarget, message);
         if (result.failed())
             juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Audio not loaded").withMessage (result.getErrorMessage())
                                               .withButton ("OK").withAssociatedComponent (this), nullptr);
@@ -121,14 +136,14 @@ namespace cortexia::ui
             return std::clamp (1.0f - (a.y + (b.y - a.y) * t) / h, 0.0f, 1.0f);
         };
 
-        if (view == View::Harmonics)
+        if (view != View::FilterCurve)
         {
             const int from = std::clamp (static_cast<int> (xToPartial (a.x / w)), 1, kMaxPartials);
             const int to = std::clamp (static_cast<int> (xToPartial (b.x / w)), 1, kMaxPartials);
             for (int k = from; k <= to; ++k)
             {
                 const float x = partialToX (static_cast<float> (k) + 0.5f) * w;
-                processor.state.setPartial (k - 1, restore ? 1.0f / static_cast<float> (k) : heightToAmp (heightAt (x)));
+                setAmp (k - 1, restore ? 1.0f / static_cast<float> (k) : heightToAmp (heightAt (x)));
             }
         }
         else
@@ -146,7 +161,7 @@ namespace cortexia::ui
     {
         g.setColour (colours::well);
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
-        view == View::Harmonics ? paintHarmonics (g) : paintCurve (g);
+        view == View::FilterCurve ? paintCurve (g) : paintHarmonics (g);
         if (fileOver)
         {
             g.setColour (colours::well.withAlpha (0.85f));
@@ -163,23 +178,43 @@ namespace cortexia::ui
         const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
         const int active = juce::roundToInt (processor.apvts.getRawParameterValue ("engA_partials")->load());
 
-        juce::Path on, off;
+        const bool morph = view == View::MorphTarget;
+        const auto& amps = shape (morph);
+        juce::Path on, off, ghost;
         for (int k = 1; k <= kMaxPartials; ++k)
         {
             const float x0 = partialToX (static_cast<float> (k)) * w, x1 = partialToX (static_cast<float> (k + 1)) * w;
-            const float top = ampToHeight (processor.state.partialAmps[static_cast<size_t> (k - 1)].load()) * (h - 4.0f);
+            const float top = ampToHeight (amps[static_cast<size_t> (k - 1)].load()) * (h - 4.0f);
             if (top > 0.5f)
                 (k <= active ? on : off).addRectangle (x0, h - top, std::max (0.8f, x1 - x0 - (x1 - x0 > 2.5f ? 1.0f : 0.0f)), top);
         }
-        g.setGradientFill ({ colours::engineA, 0.0f, 0.0f, colours::engineA.withMultipliedBrightness (0.45f), 0.0f, h, false });
+        const auto body = morph ? colours::engineA.interpolatedWith (colours::filter, 0.65f) : colours::engineA;
+        g.setGradientFill ({ body, 0.0f, 0.0f, body.withMultipliedBrightness (0.45f), 0.0f, h, false });
         g.fillPath (on);
         g.setColour (colours::line);
         g.fillPath (off);
 
-        auto text = message.isNotEmpty() ? message : juce::String ("Drag to draw partials, right-drag for 1/k, or drop in a sample");
+        // Where the morph knob puts the sound between the two shapes
+        if (const float amount = processor.apvts.getRawParameterValue ("engA_morph")->load(); amount > 0.0f)
+        {
+            for (int k = 1; k <= active; ++k)
+            {
+                const auto i = static_cast<size_t> (k - 1);
+                const float a = math::lerp (processor.state.partialAmps[i].load(), processor.state.morphAmps[i].load(), amount);
+                if (a < 1.0e-4f)
+                    continue;
+                const float y = h - ampToHeight (a) * (h - 4.0f);
+                ghost.startNewSubPath (partialToX (static_cast<float> (k)) * w, y);
+                ghost.lineTo (partialToX (static_cast<float> (k + 1)) * w, y);
+            }
+            g.setColour (colours::text.withAlpha (0.75f));
+            g.strokePath (ghost, juce::PathStrokeType (2.0f));
+        }
+
+        auto text = message.isNotEmpty() ? message : juce::String (morph ? "The shape the Morph knob blends towards. Drag, or drop in a sample" : "Drag to draw partials, right-drag for 1/k, or drop in a sample");
         if (hovered >= 0)
         {
-            const float amp = processor.state.partialAmps[static_cast<size_t> (hovered)].load();
+            const float amp = amps[static_cast<size_t> (hovered)].load();
             text = "Partial " + juce::String (hovered + 1) + "   " + (amp > 1.0e-5f ? juce::String (juce::Decibels::gainToDecibels (amp), 1) + " dB" : juce::String ("silent"));
             const float x0 = partialToX (static_cast<float> (hovered + 1)) * w, x1 = partialToX (static_cast<float> (hovered + 2)) * w;
             g.setColour (juce::Colours::white.withAlpha (0.16f));

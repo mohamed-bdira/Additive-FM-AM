@@ -272,15 +272,17 @@ namespace cortexia::ui
     //==============================================================================
     EngineAPanel::EngineAPanel (CortexiaAudioProcessor& p) : Panel (p), power (p, engA_enable, "Additive", colours::engineA), editor (p)
     {
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &harmonics, &curve, &shapes, &editor })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &harmonics, &morph, &curve, &shapes, &editor })
             addAndMakeVisible (c);
-        for (auto* b : { &harmonics, &curve })
+        for (auto* b : { &harmonics, &morph, &curve })
         {
             b->setRadioGroupId (1);
             b->setClickingTogglesState (true);
             b->setColour (juce::TextButton::buttonOnColourId, colours::engineA);
         }
         harmonics.setConnectedEdges (juce::Button::ConnectedOnRight);
+        morph.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+        morph.onClick = [this] { editor.setView (PartialEditor::View::MorphTarget); };
         curve.setConnectedEdges (juce::Button::ConnectedOnLeft);
         harmonics.setToggleState (true, juce::dontSendNotification);
         harmonics.onClick = [this] { editor.setView (PartialEditor::View::Harmonics); };
@@ -300,6 +302,7 @@ namespace cortexia::ui
         addKnob (engA_unison_v, "Unison", c);
         addKnob (engA_unison_det, "Detune", c);
         addKnob (engA_unison_wid, "Width", c);
+        addKnob (engA_morph, "Morph", c);
     }
 
     void EngineAPanel::showShapeMenu()
@@ -321,23 +324,21 @@ namespace cortexia::ui
                     return;
                 }
                 auto& random = juce::Random::getSystemRandom();
-                for (int k = 1; k <= kMaxPartials; ++k)
+                safe->editor.setShape ([r, &random] (int k)
                 {
                     const float f = static_cast<float> (k);
-                    float a = 0.0f;
                     switch (r)
                     {
-                        case 1: a = k == 1 ? 1.0f : 0.0f; break;
-                        case 2: a = k % 2 == 1 ? 1.0f / (f * f) : 0.0f; break;
-                        case 3: a = 1.0f / f; break;
-                        case 4: a = k % 2 == 1 ? 1.0f / f : 0.0f; break;
-                        case 5: a = 1.0f / std::sqrt (f); break;
-                        case 6: a = k % 3 == 1 ? 1.0f / f : 0.0f; break;
-                        case 7: a = juce::isPowerOfTwo (k) ? 1.0f / std::sqrt (f) : 0.0f; break;
-                        default: a = random.nextFloat() / f; break;
+                        case 1: return k == 1 ? 1.0f : 0.0f;
+                        case 2: return k % 2 == 1 ? 1.0f / (f * f) : 0.0f;
+                        case 3: return 1.0f / f;
+                        case 4: return k % 2 == 1 ? 1.0f / f : 0.0f;
+                        case 5: return 1.0f / std::sqrt (f);
+                        case 6: return k % 3 == 1 ? 1.0f / f : 0.0f;
+                        case 7: return juce::isPowerOfTwo (k) ? 1.0f / std::sqrt (f) : 0.0f;
+                        default: return random.nextFloat() / f;
                     }
-                    safe->processor.state.setPartial (k - 1, a);
-                }
+                });
             });
     }
 
@@ -348,13 +349,14 @@ namespace cortexia::ui
         power.setBounds (top.removeFromLeft (110));
         shapes.setBounds (top.removeFromRight (64));
         top.removeFromRight (10);
-        curve.setBounds (top.removeFromRight (86));
-        harmonics.setBounds (top.removeFromRight (86));
+        curve.setBounds (top.removeFromRight (80));
+        morph.setBounds (top.removeFromRight (70));
+        harmonics.setBounds (top.removeFromRight (76));
         r.removeFromTop (6);
         editor.setBounds (r.removeFromTop (146));
         r.removeFromTop (4);
         auto row = r.removeFromTop (r.getHeight() / 2);
-        layoutRow (row, { knobs[0], knobs[1], knobs[2], knobs[3], knobs[4], nullptr });
+        layoutRow (row, { knobs[0], knobs[1], knobs[2], knobs[3], knobs[4], knobs[11] });
         layoutRow (r, { knobs[5], knobs[6], knobs[7], knobs[8], knobs[9], knobs[10] });
     }
 

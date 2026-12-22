@@ -54,6 +54,34 @@ struct SpectralTests final : juce::UnitTest
             }
         }
 
+        beginTest ("Morph blends every partial from one shape to the other, and can be modulated");
+        {
+            // Partials on both sides of the bank/iFFT border
+            const int low = 4, high = 40;
+            for (float morph : { 0.0f, 0.25f, 1.0f })
+                for (bool byMacro : { false, true })
+                {
+                    CortexiaAudioProcessor p;
+                    additive (p, 64.0f);
+                    for (int k = 0; k < kMaxPartials; ++k)
+                    {
+                        p.state.setPartial (k, k == low ? 0.8f : k == high ? 0.2f : 0.0f);
+                        p.state.setMorphPartial (k, k == low ? 0.1f : k == high ? 0.6f : 0.0f);
+                    }
+                    if (byMacro)
+                    {
+                        p.state.matrix.setSlot (0, { ModSource::Macro1, false, params::engA_morph, 1.0f });
+                        setParam (p, params::macro_1, morph);
+                    }
+                    else
+                        setParam (p, params::engA_morph, morph);
+                    const auto out = render (p, 48000, { on (0, 45) });
+                    const double gain = 0.25 * juce::Decibels::decibelsToGain (-6.0);
+                    expectWithinAbsoluteError (std::abs (toneAt (out.getReadPointer (0, 9600), 28800, 110.0 * (low + 1), 48000.0)) / gain, (double) math::lerp (0.8f, 0.1f, morph), 0.01);
+                    expectWithinAbsoluteError (std::abs (toneAt (out.getReadPointer (0, 9600), 28800, 110.0 * (high + 1), 48000.0)) / gain, (double) math::lerp (0.2f, 0.6f, morph), 0.01);
+                }
+        }
+
         beginTest ("Low bank and iFFT match an exact additive reference, including the attack");
         {
             // Pitches whose partials fall between bins, at two sample rates

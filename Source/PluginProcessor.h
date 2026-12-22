@@ -52,8 +52,9 @@ public:
     // position and warp included, using Engine A as the modulator just like a playing voice.
     void captureEngineB();
 
-    // Rebuilds the sound of a recording from Engine A's partials. message says what was heard.
-    juce::Result importSpectrum (const juce::File&, juce::String& message);
+    // Rebuilds the sound of a recording from Engine A's partials, or makes it the shape
+    // they morph to. message says what was heard.
+    juce::Result importSpectrum (const juce::File&, bool asMorphTarget, juce::String& message);
 
     bool popVisuals (cortexia::VisualSnapshot& dest) noexcept { return engine.visuals.popLatest (dest); }
     void panic() noexcept { engine.panic(); }

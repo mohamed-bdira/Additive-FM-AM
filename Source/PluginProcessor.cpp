@@ -85,6 +85,7 @@ void CortexiaAudioProcessor::captureEngineB()
     const float* low = table->getMip (0) + frame * MipmapWavetable::kStride;
     const float* high = table->getNumFrames() > 1 ? low + MipmapWavetable::kStride : low;
 
+    const float morph = rawParams[params::engA_morph];
     std::vector<float> cycle (static_cast<size_t> (size) * 2, 0.0f);
     float phase = 0.0f, previous = 0.0f;
     for (int i = 0; i < size; ++i)
@@ -93,7 +94,7 @@ void CortexiaAudioProcessor::captureEngineB()
         float m = 0.0f;
         if (hasModulator)
             for (int k = 0; k < kSimdPartials; ++k)
-                m += state.partialAmps[static_cast<size_t> (k)].load() * math::sinCycles (t * static_cast<float> (k + 1));
+                m += math::lerp (state.partialAmps[static_cast<size_t> (k)].load(), state.morphAmps[static_cast<size_t> (k)].load(), morph) * math::sinCycles (t * static_cast<float> (k + 1));
 
         float scale = 1.0f, offset = m * 2.0f * crossPm, gain = 1.0f - crossAm + crossAm * (0.5f + 0.5f * m);
         if (mode == WavetableFmEngine::PM) offset += m * 2.0f * amount;
@@ -124,10 +125,13 @@ void CortexiaAudioProcessor::captureEngineB()
         return;
     for (int k = 0; k < kMaxPartials; ++k)
         state.setPartial (k, cycle[static_cast<size_t> (k + 1)] / peak);
+    // Show what was captured rather than a blend of it with the morph target.
+    auto* morphParam = apvts.getParameter (params::def (params::engA_morph).id);
+    morphParam->setValueNotifyingHost (0.0f);
     ++state.revision;
 }
 
-juce::Result CortexiaAudioProcessor::importSpectrum (const juce::File& file, juce::String& message)
+juce::Result CortexiaAudioProcessor::importSpectrum (const juce::File& file, bool asMorphTarget, juce::String& message)
 {
     using namespace cortexia;
     juce::AudioFormatManager formats;
@@ -162,12 +166,20 @@ juce::Result CortexiaAudioProcessor::importSpectrum (const juce::File& file, juc
             p->setValueNotifyingHost (p->convertTo0to1 (value));
         };
         for (int k = 0; k < kMaxPartials; ++k)
-            state.setPartial (k, spectrum.amps[static_cast<size_t> (k)]);
+            asMorphTarget ? state.setMorphPartial (k, spectrum.amps[static_cast<size_t> (k)]) : state.setPartial (k, spectrum.amps[static_cast<size_t> (k)]);
+        const float needed = static_cast<float> (std::max (16, spectrum.count));
+        if (asMorphTarget)
+        {
+            set (params::engA_partials, std::max (needed, rawParams[params::engA_partials]));
+            ++state.revision;
+            return;
+        }
         for (int i = 0; i < kSpectralCurveSize; ++i)
             state.setCurvePoint (i, 1.0f);
         // Anything that bends the partials would hide what was just read.
         set (params::engA_enable, 1.0f);
-        set (params::engA_partials, static_cast<float> (std::max (16, spectrum.count)));
+        set (params::engA_partials, needed);
+        set (params::engA_morph, 0.0f);
         set (params::engA_odd_even, 0.0f);
         set (params::engA_prism, 0.0f);
         set (params::engA_blur, 0.0f);
