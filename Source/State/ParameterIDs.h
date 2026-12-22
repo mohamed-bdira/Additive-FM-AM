@@ -97,6 +97,13 @@ namespace cortexia::params
         CTX_CHOICE (mix_mode, "Parallel Mix Mode", 1, 0, "Blend|Crossover Split") \
         CTX_LOG    (split_freq, "Crossover Freq", 40.0f, 2000.0f, 200.0f, "Hz") \
         \
+        CTX_FLOAT  (sub_level, "Sub Level", 0.0f, 1.0f, 0.0f, "") \
+        CTX_CHOICE (sub_shape, "Sub Shape", 2, 0, "Sine|Triangle|Square") \
+        CTX_CHOICE (sub_octave, "Sub Octave", 2, 1, "Same octave|1 octave down|2 octaves down") \
+        CTX_BOOL   (sub_direct, "Sub Skips Filters", 1) \
+        CTX_SKEW   (noise_level, "Noise Level", 0.0f, 1.0f, 0.0f, 0.5f, "") \
+        CTX_FLOAT  (noise_color, "Noise Color", -1.0f, 1.0f, 0.0f, "") \
+        \
         CTX_BOOL   (flt1_enable, "Filter 1 On", 1) \
         CTX_CHOICE (flt1_type, "Filter 1 Mode", 4, 1, "LP12|LP24|BP|HP|Notch") \
         CTX_LOG    (flt1_cutoff, "Filter 1 Cutoff", 20.0f, 20000.0f, 12000.0f, "Hz") \

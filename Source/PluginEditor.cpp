@@ -5,12 +5,12 @@ using namespace cortexia::ui;
 static const char kTypingKeys[] = "awsedftgyhujkolp;";   // C to E, an octave and a third up
 
 CortexiaAudioProcessorEditor::CortexiaAudioProcessorEditor (CortexiaAudioProcessor& p)
-    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), filters (p), macros (p), deck (p), browser (p)
+    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), sources (p), filters (p), macros (p), deck (p), browser (p)
 {
     typedNotes.fill (-1);
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (content);
-    for (auto* c : std::initializer_list<juce::Component*> { &header, &engineA, &hub, &engineB, &filters, &macros, &deck })
+    for (auto* c : std::initializer_list<juce::Component*> { &header, &engineA, &hub, &engineB, &sources, &filters, &macros, &deck })
         content.addAndMakeVisible (c);
     content.addChildComponent (browser);
     content.addChildComponent (overlay);
@@ -48,7 +48,8 @@ void CortexiaAudioProcessorEditor::resized()
     engineA.setBounds (0, 56, 460, 340);
     hub.setBounds (460, 56, 360, 340);
     engineB.setBounds (820, 56, 460, 340);
-    filters.setBounds (0, 396, 1280, 134);
+    sources.setBounds (0, 396, 320, 134);
+    filters.setBounds (320, 396, 960, 134);
     macros.setBounds (0, 530, 320, 270);
     deck.setBounds (320, 530, 960, 270);
     browser.setBounds (0, 56, kWidth, kHeight - 56);

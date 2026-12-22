@@ -6,6 +6,7 @@
 #include "DSP/Engines/SimdAdditiveBank.h"
 #include "DSP/Engines/SpectralIfftEngine.h"
 #include "DSP/Engines/SpectralWarps.h"
+#include "DSP/Engines/SubAndNoise.h"
 #include "DSP/Engines/WavetableFmEngine.h"
 #include "DSP/Filters/ColorBassResonator.h"
 #include "DSP/Filters/LinkwitzRileyCrossover.h"
@@ -67,6 +68,9 @@ namespace cortexia
             int mixMode = 0;
             bool filterOn = true, resonatorOn = false, parallelFilters = false;
             ZdfSvfFilter::Settings filter;
+            float subLevel = 0.0f, subHz = 50.0f, subDirect = 1.0f;    // subDirect: 1 skips the filters
+            int subShape = 0;
+            float noiseLevel = 0.0f, noiseColor = 0.0f;
             float resonatorQ = 25.0f, resonatorMix = 0.0f, bendRatio = 1.0f;
         };
 
@@ -77,6 +81,7 @@ namespace cortexia
         void renderEngineA (const RenderContext&) noexcept;
         void renderEngineB (const RenderContext&) noexcept;
         void mixEngines (const ControlFrame&) noexcept;
+        void addSubAndNoise (const ControlFrame&) noexcept;
         void applyFilters (const ControlFrame&, const RenderContext&) noexcept;
         const ControlFrame& exchangeControls() noexcept;
         void delayGenerators() noexcept;
@@ -109,7 +114,8 @@ namespace cortexia
         std::array<LinkwitzRileyCrossover, 2> splitA, splitB;   // left, right
         ZdfSvfFilter filter1;
         ColorBassResonator resonator;
-
+        SubOscillator sub;
+        NoiseGenerator noise;
 
         // Partials 17+ come out kIfftHopSize samples late, so everything else is delayed to match.
         // Latched per note: changing the partial count never shifts a sounding voice.
@@ -121,7 +127,7 @@ namespace cortexia
         std::array<std::array<float, kDelaySize>, 4> delays {};   // A left/right, B left/right
         int delayWrite = 0;
 
-        alignas (32) SubBlock aLeft {}, aRight {}, bLeft {}, bRight {};
+        alignas (32) SubBlock aLeft {}, aRight {}, bLeft {}, bRight {}, subDry {};
         alignas (32) SubBlock outLeft {}, outRight {};
         int outRead = kSubBlockSize;
         bool firstSubBlock = true;

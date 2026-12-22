@@ -10,6 +10,8 @@ Two engines play every note together and can modulate each other at audio rate:
 - **Engine B, wavetable and FM.** Ten factory tables or your own WAV files, with PM, FM, AM,
   RM and hard sync, eight-voice unison and 1x/2x/4x oversampling.
 
+Beside them sit a clean sub oscillator, which can skip the filters, and a noise source with a color control.
+
 After the engines: a zero-delay-feedback filter, a 16-band resonator that follows the chord you
 play, a 32-slot modulation matrix with three envelopes, four drawable LFOs and eight macros, an arpeggiator with a 16-step pattern that follows the host's beat, and a master rack
 you can reorder, with distortion, OTT, chorus, spectral-blur delay, reverb, four-band EQ and limiter. 90 factory presets are included, in a
