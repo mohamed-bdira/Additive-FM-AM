@@ -76,7 +76,8 @@ namespace cortexia::ui
         next.setTitle ("Next preset");
         previous.onClick = [this] { processor.history.perform ("Previous preset", [this] { processor.presets.loadNext (-1); }); };
         next.onClick = [this] { processor.history.perform ("Next preset", [this] { processor.presets.loadNext (1); }); };
-        name.onClick = [this] { showPresetMenu(); };
+        name.onClick = [this] { if (onBrowse) onBrowse(); };
+        name.setTooltip ("Browse presets");
         name.setColour (juce::TextButton::buttonColourId, colours::well);
         save.onClick = [this] { showSaveDialog(); };
         undo.onClick = [this] { processor.history.undo(); timerCallback(); };
@@ -143,65 +144,11 @@ namespace cortexia::ui
         }
     }
 
-    void HeaderPanel::showPresetMenu()
-    {
-        processor.presets.refreshUserPresets();
-        const auto names = processor.presets.getPresetNames();
-        const int factory = processor.presets.getNumFactoryPresets(), current = processor.presets.getCurrentIndex();
-
-        juce::PopupMenu menu, user;
-        juce::StringArray categories;
-        std::vector<juce::PopupMenu> subs;
-        for (int i = 0; i < names.size(); ++i)
-        {
-            if (i >= factory)
-            {
-                user.addItem (i + 1, names[i], true, i == current);
-                continue;
-            }
-            const auto category = processor.presets.getCategory (i);
-            if (category.isEmpty())
-            {
-                menu.addItem (i + 1, names[i], true, i == current);
-                continue;
-            }
-            int c = categories.indexOf (category);
-            if (c < 0)
-            {
-                c = categories.size();
-                categories.add (category);
-                subs.emplace_back();
-            }
-            subs[static_cast<size_t> (c)].addItem (i + 1, names[i], true, i == current);
-        }
-        for (int c = 0; c < categories.size(); ++c)
-            menu.addSubMenu (categories[c], subs[static_cast<size_t> (c)]);
-        menu.addSeparator();
-        menu.addSubMenu (user.getNumItems() > 0 ? "Your presets" : "Your presets (none saved yet)", user, user.getNumItems() > 0);
-        menu.addItem (100000, "Open preset folder");
-
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (name),
-            [safe = juce::Component::SafePointer<HeaderPanel> (this)] (int r)
-            {
-                if (safe == nullptr || r == 0)
-                    return;
-                if (r == 100000)
-                {
-                    PresetManager::getUserPresetFolder().createDirectory();
-                    PresetManager::getUserPresetFolder().revealToUser();
-                    return;
-                }
-                bool loaded = true;
-                safe->processor.history.perform ("Load preset", [&] { loaded = safe->processor.presets.loadPreset (r - 1); });
-                if (! loaded)
-                    showError (safe, "Preset not loaded", "The file is damaged or was made by a newer version of Cortexia.");
-            });
-    }
-
     void HeaderPanel::showSaveDialog()
     {
         auto* dialog = new juce::AlertWindow ("Save preset", "Saving under an existing name replaces that preset.", juce::MessageBoxIconType::NoIcon, this);
         dialog->addTextEditor ("name", processor.presets.getCurrentName(), "Name");
+        dialog->addTextEditor ("tags", {}, "Tags, separated by commas (optional)");
         dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
         dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         dialog->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -209,7 +156,7 @@ namespace cortexia::ui
             {
                 if (r != 1 || safe == nullptr)
                     return;
-                if (const auto result = safe->processor.presets.saveUserPreset (dialog->getTextEditorContents ("name")); result.failed())
+                if (const auto result = safe->processor.presets.saveUserPreset (dialog->getTextEditorContents ("name"), dialog->getTextEditorContents ("tags")); result.failed())
                     showError (safe, "Preset not saved", result.getErrorMessage());
             }), true);
     }

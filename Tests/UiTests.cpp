@@ -54,6 +54,9 @@ struct UiTests final : juce::UnitTest
                 editor->getDeck().showPage (page);
                 snapshot (*editor, names[page]);
             }
+            editor->getBrowser().open();
+            snapshot (*editor, "browser");
+            editor->getBrowser().close();
             editor->setSize (960, 600);
             snapshot (*editor, "small");
         }
@@ -70,6 +73,27 @@ struct UiTests final : juce::UnitTest
                 expect (k->getParentComponent()->getLocalBounds().contains (k->getBounds()), k->getParentComponent()->getName() + k->getBounds().toString());
                 expect (k->getWidth() >= 36 && k->getHeight() >= 40, k->getBounds().toString());
             }
+        }
+
+        beginTest ("The preset browser filters and loads, one undo step at a time");
+        {
+            CortexiaAudioProcessor p;
+            std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
+            auto& b = editor->getBrowser();
+            b.open();
+            const int all = b.getNumShown();
+            expectGreaterThan (all, 80);
+            b.setSection (2);
+            expect (b.getNumShown() > 5 && b.getNumShown() < 40);
+            b.setSection (0);
+            b.setSearch ("neuro reese");
+            expectEquals (b.getNumShown(), 1);
+            b.select (0);
+            expectEquals (p.presets.getCurrentName(), juce::String ("Neuro Reese"));
+            expectEquals (p.history.getUndoName(), juce::String ("Load preset"));
+            b.setSearch ({});
+            p.history.undo();
+            expectEquals (p.presets.getCurrentName(), juce::String ("Init"));
         }
 
         beginTest ("Dropping a source on a knob connects it once");

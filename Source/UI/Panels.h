@@ -58,9 +58,9 @@ namespace cortexia::ui
         void paint (juce::Graphics&) override;
         void resized() override;
         void setReadout (int voices, float cpu);
+        std::function<void()> onBrowse;
     private:
         void timerCallback() override;
-        void showPresetMenu();
         void showSaveDialog();
         juce::TextButton previous { "<" }, next { ">" }, name, save { "Save" }, panic { "Panic" };
         ArrowButton undo { "Undo", true }, redo { "Redo", false };
