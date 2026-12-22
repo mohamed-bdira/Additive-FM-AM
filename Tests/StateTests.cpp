@@ -17,6 +17,7 @@ struct StateTests final : juce::UnitTest
     {
         beginTest ("Every parameter registers with its default and round-trips its mapping");
         {
+            static_assert (sizeof (CortexiaAudioProcessor) < 64 * 1024, "Must fit on small stacks");
             CortexiaAudioProcessor p;
             expectEquals (p.getParameters().size(), static_cast<int> (params::kCount));
             for (int i = 0; i < params::kCount; ++i)

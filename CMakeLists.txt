@@ -63,7 +63,8 @@ target_compile_definitions(Cortexia PUBLIC
 # Kept in one interface target: the plugin and the tests must agree on SIMD width.
 add_library(cortexia_compile_flags INTERFACE)
 if(MSVC)
-    target_compile_options(cortexia_compile_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:/O2> /arch:AVX2 /fp:fast)
+    target_compile_options(cortexia_compile_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:/O2> /arch:AVX2 /fp:fast
+        /wd4324) # padding added by alignas is intended
 else()
     target_compile_options(cortexia_compile_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:-O3> -ffast-math)
     if(APPLE)

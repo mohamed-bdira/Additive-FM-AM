@@ -56,7 +56,12 @@ private:
     void timerCallback() override;
 
     cortexia::params::RawValues rawParams;
-    cortexia::SynthEngine engine;
+
+    // Megabytes of voices and delay lines, kept on the heap so that a processor can be created
+    // on any thread's stack.
+    const std::unique_ptr<cortexia::SynthEngine> engineStorage { std::make_unique<cortexia::SynthEngine> (rawParams, state) };
+    cortexia::SynthEngine& engine { *engineStorage };
+
     juce::AudioProcessLoadMeasurer loadMeasurer;
 
     juce::AbstractFifo uiMidiFifo { 64 };
