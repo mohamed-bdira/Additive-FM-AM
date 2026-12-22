@@ -1,5 +1,6 @@
 #include "PresetManager.h"
 #include "FactoryPresets.h"
+#include "DSP/Core/MathApprox.h"
 
 namespace cortexia
 {
@@ -32,7 +33,11 @@ namespace cortexia
         // Parameters missing from an older patch must land on their defaults, not on whatever
         // the previous patch left behind.
         resetParameters();
-        apvts.replaceState (juce::ValueTree::fromXml (*paramXml));
+        auto parameters = juce::ValueTree::fromXml (*paramXml);
+        for (int i = parameters.getNumChildren(); --i >= 0;)
+            if (! math::isFinite (static_cast<float> (parameters.getChild (i)["value"])))
+                parameters.removeChild (i, nullptr);
+        apvts.replaceState (parameters);
         state.restoreFromXml (root.getChildByName ("SpectralData"));
         setCurrentName (root.getStringAttribute ("presetName", "Init"));
         return true;
@@ -115,13 +120,20 @@ namespace cortexia
             const int userIndex = index - getNumFactoryPresets();
             if (! juce::isPositiveAndBelow (userIndex, userPresets.size()))
                 return false;
-            const auto xml = juce::parseXML (userPresets[userIndex]);
-            if (xml == nullptr || ! restoreStateXml (*xml))
+            if (! loadPresetFile (userPresets[userIndex]))
                 return false;
             setCurrentName (userPresets[userIndex].getFileNameWithoutExtension());
         }
         currentIndex = index;
         return true;
+    }
+
+    bool PresetManager::loadPresetFile (const juce::File& file)
+    {
+        // Parsed as text: given the file itself, JUCE would open whatever paths its DOCTYPE names,
+        // which on Windows can include network shares.
+        const auto xml = juce::parseXML (file.loadFileAsString());
+        return xml != nullptr && restoreStateXml (*xml);
     }
 
     void PresetManager::loadNext (int delta)

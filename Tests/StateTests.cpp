@@ -57,6 +57,29 @@ struct StateTests final : juce::UnitTest
             expect (b.state.matrix.getSlot (31) == slot);
         }
 
+        beginTest ("A preset file cannot pull in other files");
+        {
+            const juce::TemporaryFile dtd (".dtd"), preset (".cortexia");
+            dtd.getFile().replaceWithText ("<!ENTITY leak \"SECRET\">");
+            CortexiaAudioProcessor p;
+            const auto params = p.apvts.copyState().createXml()->toString (juce::XmlElement::TextFormat().withoutHeader());
+            preset.getFile().replaceWithText ("<!DOCTYPE CortexiaState SYSTEM \"" + dtd.getFile().getFullPathName()
+                                              + "\">\n<CortexiaState version=\"1\" presetName=\"&leak;\">" + params + "</CortexiaState>");
+            p.presets.loadPresetFile (preset.getFile());
+            expect (! p.presets.getCurrentName().contains ("SECRET"));
+        }
+
+        beginTest ("Parameters that are not numbers fall back to their defaults");
+        {
+            CortexiaAudioProcessor p;
+            auto xml = p.presets.createStateXml();
+            for (auto* e : xml->getChildByName ("Parameters")->getChildIterator())
+                e->setAttribute ("value", "nan");
+            expect (p.presets.restoreStateXml (*xml));
+            for (int i = 0; i < params::kCount; ++i)
+                expectWithinAbsoluteError (p.apvts.getParameter (params::def (i).id)->getValue(), p.apvts.getParameter (params::def (i).id)->getDefaultValue(), 1.0e-5f, params::def (i).id);
+        }
+
         beginTest ("Corrupt state is rejected or sanitised");
         {
             CortexiaAudioProcessor p;
