@@ -190,7 +190,7 @@ namespace cortexia
                 const float angle = (pos * s.width + 1.0f) * 0.125f;
                 const float gl = 1.41421356f * math::cosCycles (angle) * level;
                 const float gr = 1.41421356f * math::sinCycles (angle) * level;
-                MipmapWavetable::addBlended (data, frameOffset.data(), frameStride, readPhase.data(), frameMix.data(), gain.data(), gl, gr, left, right, n);
+                addBlended (data, frameOffset.data(), frameStride, readPhase.data(), frameMix.data(), gain.data(), gl, gr, left, right, n);
             }
             lastModulator = mod[n - 1];
         }

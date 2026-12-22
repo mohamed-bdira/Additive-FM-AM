@@ -101,6 +101,7 @@ namespace cortexia
         std::array<SimdAdditiveBank, kMaxSpectralUnison> banks;
         std::array<SpectralIfftEngine::UnisonCopy, kMaxSpectralUnison> copies {};
         SpectralIfftEngine spectral;
+        int spectralSlot = 0;
         int activeUnisonA = 1;
         std::array<float, kMaxPartials> partialMags {};
         WavetableFmEngine engineB;
