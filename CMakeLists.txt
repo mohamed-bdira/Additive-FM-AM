@@ -10,7 +10,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(CORTEXIA_BUILD_TESTS "Build the CortexiaTests console app" ON)
-option(CORTEXIA_COPY_PLUGIN "Copy built plugins to the system plugin folders" ON)
+# The Windows plugin folder is under Program Files, which only an administrator can write to.
+if(WIN32)
+    set(CORTEXIA_COPY_DEFAULT OFF)
+else()
+    set(CORTEXIA_COPY_DEFAULT ON)
+endif()
+option(CORTEXIA_COPY_PLUGIN "Copy built plugins to the plugin folders" ${CORTEXIA_COPY_DEFAULT})
 option(CORTEXIA_LTO "Link-time optimisation in Release (slower builds)" ON)
 option(CORTEXIA_ASAN "Build with AddressSanitizer and UBSan" OFF)
 

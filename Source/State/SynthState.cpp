@@ -1,4 +1,5 @@
 #include "SynthState.h"
+#include <unordered_map>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "DSP/Engines/FactoryWavetables.h"
 
@@ -96,17 +97,53 @@ namespace cortexia
         setUserWavetable (names[index], wavetables::generate (index));
     }
 
-    void SynthState::setUserWavetable (const juce::String& name, std::vector<float> frames)
+    void SynthState::setUserWavetable (const juce::String& name, const std::vector<float>& samples)
     {
-        const auto size = static_cast<size_t> (kWavetableSize);
-        const size_t count = std::clamp<size_t> ((frames.size() + size - 1) / size, 1, static_cast<size_t> (kWavetableFrames));
-        frames.resize (count * size);
+        installWavetable ({ name, wavetables::split (samples) });
+    }
 
-        auto table = std::make_shared<const MipmapWavetable> (frames.data(), static_cast<int> (count));
+    void SynthState::setWavetable (const juce::String& name, wavetables::Frames frames)
+    {
+        if (frames.empty())
+            return;
+        auto clean = name.trim().substring (0, 48);
+        if (clean.isEmpty())
+            clean = "Untitled";
+        installWavetable ({ wavetables::indexOf (clean) >= 0 ? clean + " edit" : clean, std::move (frames) });
+    }
+
+    void SynthState::installWavetable (WavetableSource next)
+    {
+        next.frames.resize (std::min (next.frames.size(), static_cast<size_t> (kWavetableFrames)));
+        WavetableSource old;
+        std::shared_ptr<const MipmapWavetable> ready;
+        {
+            const juce::ScopedLock sl (editLock);
+            old = wavetableSource;
+            ready = wavetable.get();
+        }
+        std::unordered_map<const std::vector<float>*, int> known;
+        for (size_t f = 0; f < old.frames.size(); ++f)
+            known[old.frames[f].get()] = static_cast<int> (f);
+        std::vector<const float*> data;
+        std::vector<int> reuse;
+        for (const auto& f : next.frames)
+        {
+            const auto it = known.find (f.get());
+            data.push_back (f->data());
+            reuse.push_back (it != known.end() ? it->second : -1);
+        }
+        auto table = std::make_shared<const MipmapWavetable> (data, ready.get(), reuse);
         const juce::ScopedLock sl (editLock);
-        wavetableSource = { name, std::make_shared<const std::vector<float>> (std::move (frames)) };
+        wavetableSource = std::move (next);
         wavetable.set (std::move (table));
         ++revision;
+    }
+
+    SynthState::WavetableSource SynthState::getWavetable() const
+    {
+        const juce::ScopedLock sl (editLock);
+        return wavetableSource;
     }
 
     juce::Result SynthState::loadWavetableFile (const juce::File& file)
@@ -138,7 +175,13 @@ namespace cortexia
             }
         }
         else
-            frames.assign (src, src + length / kWavetableSize * kWavetableSize);
+        {
+            // Tables are whole numbers of frames. Anything else is most likely a recorded note.
+            if (reader->lengthInSamples % kWavetableSize != 0)
+                frames = wavetables::framesFromRecording (src, length, reader->sampleRate, 64);
+            if (frames.empty())
+                frames.assign (src, src + length / kWavetableSize * kWavetableSize);
+        }
 
         float peak = 0.0f;
         for (auto& v : frames)
@@ -154,8 +197,28 @@ namespace cortexia
         auto name = file.getFileNameWithoutExtension();
         if (wavetables::indexOf (name) >= 0)
             name << " (file)";     // factory names are reserved: they are saved without their data
-        setUserWavetable (name, std::move (frames));
+        setUserWavetable (name, frames);
         return juce::Result::ok();
+    }
+
+    juce::Result SynthState::saveWavetableFile (const juce::File& file) const
+    {
+        const auto failure = juce::Result::fail ("Could not write " + file.getFullPathName());
+        const auto samples = getWavetableFrames();
+        const juce::TemporaryFile temporary (file);     // an existing file is only replaced by a complete one
+        {
+            auto output = std::make_unique<juce::FileOutputStream> (temporary.getFile());
+            if (output->failedToOpen())
+                return failure;
+            std::unique_ptr<juce::OutputStream> stream = std::move (output);
+            const auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (24));
+            if (writer == nullptr)
+                return failure;
+            const float* channel = samples.data();
+            if (! writer->writeFromFloatArrays (&channel, 1, static_cast<int> (samples.size())))
+                return failure;
+        }
+        return temporary.overwriteTargetFileWithTemporary() ? juce::Result::ok() : failure;
     }
 
     juce::String SynthState::getWavetableName() const
@@ -167,7 +230,7 @@ namespace cortexia
     std::vector<float> SynthState::getWavetableFrames() const
     {
         const juce::ScopedLock sl (editLock);
-        return *wavetableSource.frames;
+        return wavetables::join (wavetableSource.frames);
     }
 
     void SynthState::resetToDefaults()
@@ -217,8 +280,7 @@ namespace cortexia
         const juce::ScopedLock sl (editLock);
         s.msegs = msegs;
         s.macroNames = macroNames;
-        s.source = wavetableSource;
-        s.table = wavetable.get();
+        s.wavetable = wavetableSource;
         return s;
     }
 
@@ -251,12 +313,8 @@ namespace cortexia
         for (size_t i = 0; i < to.macroNames.size(); ++i)
             if (from.macroNames[i] != to.macroNames[i])
                 setMacroName (static_cast<int> (i), to.macroNames[i]);
-        if (from.table != to.table)
-        {
-            const juce::ScopedLock sl (editLock);
-            wavetableSource = to.source;
-            wavetable.set (to.table);
-        }
+        if (! (from.wavetable == to.wavetable))
+            installWavetable (to.wavetable);
         ++revision;
     }
 
@@ -273,7 +331,7 @@ namespace cortexia
             if (! (a.msegs[i].nodes == b.msegs[i].nodes))
                 parts.add ("LFO " + juce::String (i + 1) + " shape");
         if (a.macroNames != b.macroNames)             parts.add ("Macro name");
-        if (a.table != b.table)                       parts.add ("Wavetable");
+        if (! (a.wavetable == b.wavetable))                      parts.add ("Wavetable");
         return parts.joinIntoString (", ");
     }
 
@@ -305,8 +363,9 @@ namespace cortexia
                 juce::MemoryOutputStream packed;
                 {
                     juce::GZIPCompressorOutputStream zip (packed, 6);
-                    for (float v : *wavetableSource.frames)
-                        zip.writeShort (static_cast<short> (juce::roundToInt (std::clamp (v, -1.0f, 1.0f) * 32767.0f)));
+                    for (const auto& f : wavetableSource.frames)
+                        for (float v : *f)
+                            zip.writeShort (static_cast<short> (juce::roundToInt (std::clamp (v, -1.0f, 1.0f) * 32767.0f)));
                 }
                 e->addTextElement (juce::Base64::toBase64 (packed.getData(), packed.getDataSize()));
             }
@@ -381,7 +440,7 @@ namespace cortexia
                     frames[i] = static_cast<float> (static_cast<short> (juce::ByteOrder::littleEndianShort (bytes.data() + i * 2))) / 32767.0f;
                 frames.resize (got);
                 if (got > 0)
-                    setUserWavetable (name, std::move (frames));
+                    setUserWavetable (name, frames);
             }
         }
 

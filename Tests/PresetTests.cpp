@@ -175,7 +175,7 @@ struct PresetTests final : juce::UnitTest
                 }
                 expectGreaterThan (changed, 8);
                 if (lock == Randomizer::Additive)   expect (after.partials == content.partials && after.curve == content.curve);
-                if (lock == Randomizer::Wavetable)  expect (after.table == content.table);
+                if (lock == Randomizer::Wavetable)  expect (after.wavetable == content.wavetable);
                 if (lock == Randomizer::Modulation) expect (after.mods == content.mods && after.macroNames == content.macroNames);
 
                 const int root = 48;

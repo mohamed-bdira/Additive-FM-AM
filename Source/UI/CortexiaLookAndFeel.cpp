@@ -29,6 +29,12 @@ namespace cortexia::ui
 
     juce::Font font (float height, bool strong) { return juce::Font (juce::FontOptions (typeface (strong)).withHeight (height)); }
 
+    void showError (juce::Component* c, const juce::String& title, const juce::String& message)
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title).withMessage (message)
+                                          .withButton ("OK").withAssociatedComponent (c), nullptr);
+    }
+
     CortexiaLookAndFeel::CortexiaLookAndFeel() { applyPalette(); }
 
     void CortexiaLookAndFeel::applyPalette()

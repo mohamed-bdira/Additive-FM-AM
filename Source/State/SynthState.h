@@ -7,6 +7,7 @@
 #include "DSP/FX/FxOrder.h"
 #include "DSP/Modulation/ModulationMatrix.h"
 #include "DSP/Modulation/MsegLfo.h"
+#include "WavetableTools.h"
 
 namespace cortexia
 {
@@ -36,11 +37,17 @@ namespace cortexia
         struct WavetableSource
         {
             juce::String name;
-            std::shared_ptr<const std::vector<float>> frames;    // consecutive kWavetableSize-sample cycles
+            wavetables::Frames frames;      // unchanged frames are shared between edits, undo steps and tables
+            bool operator== (const WavetableSource&) const = default;
         };
         void loadFactoryWavetable (int index);
-        juce::Result loadWavetableFile (const juce::File&);
-        void setUserWavetable (const juce::String& name, std::vector<float> frames);
+        juce::Result loadWavetableFile (const juce::File&);      // a table, a single cycle or a recorded note
+        juce::Result saveWavetableFile (const juce::File&) const;
+        void setUserWavetable (const juce::String& name, const std::vector<float>& frames);    // consecutive cycles
+        // Only frames that are not in the current table yet have to be prepared. Editing a factory
+        // table renames it, because those are saved by name alone.
+        void setWavetable (const juce::String& name, wavetables::Frames);
+        WavetableSource getWavetable() const;
         juce::String getWavetableName() const;
         std::vector<float> getWavetableFrames() const;   // copy, for display and analysis
 
@@ -58,7 +65,7 @@ namespace cortexia
         void setArpTranspose (int step, int semitones) noexcept;
         void resetToDefaults();
 
-        // Cheap copies for undo and A/B compare: the wavetable is shared, not duplicated.
+        // Cheap copies for undo and A/B compare: wavetable frames are shared, not duplicated.
         struct Snapshot
         {
             std::array<float, kMaxPartials> partials, morph;
@@ -69,8 +76,7 @@ namespace cortexia
             std::array<ModSlot, kMaxModSlots> mods;
             std::array<MsegShape, kNumMsegs> msegs;
             std::array<juce::String, kNumMacros> macroNames;
-            WavetableSource source;
-            std::shared_ptr<const MipmapWavetable> table;
+            WavetableSource wavetable;
         };
         Snapshot capture() const;
         void apply (const Snapshot& from, const Snapshot& to);    // writes only what differs
@@ -83,6 +89,8 @@ namespace cortexia
         std::atomic<int> revision { 0 };
 
     private:
+        void installWavetable (WavetableSource);
+
         mutable juce::CriticalSection editLock;
         std::array<MsegShape, kNumMsegs> msegs;
         WavetableSource wavetableSource;

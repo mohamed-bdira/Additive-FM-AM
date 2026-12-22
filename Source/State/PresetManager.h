@@ -16,6 +16,7 @@ namespace cortexia
 
         static juce::File getDefaultFolder();
         const juce::File& getFolder() const noexcept { return folder; }
+        juce::File getWavetableFolder() const { return folder.getSiblingFile ("Wavetables"); }
         void setFolder (const juce::File&);          // where user presets and favourites live
 
         // tags: separated by commas

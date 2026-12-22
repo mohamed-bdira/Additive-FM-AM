@@ -10,12 +10,6 @@ namespace cortexia::ui
     static juce::RangedAudioParameter& parameter (CortexiaAudioProcessor& p, int index) { return *p.apvts.getParameter (def (index).id); }
     static float value (CortexiaAudioProcessor& p, int index) { return p.apvts.getRawParameterValue (def (index).id)->load(); }
 
-    static void showError (juce::Component* c, const juce::String& title, const juce::String& message)
-    {
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title).withMessage (message)
-                                          .withButton ("OK").withAssociatedComponent (c), nullptr);
-    }
-
     //==============================================================================
     ParamChoice::ParamChoice (CortexiaAudioProcessor& p, int index)
     {
@@ -582,19 +576,20 @@ namespace cortexia::ui
     EngineBPanel::EngineBPanel (CortexiaAudioProcessor& p)
         : Panel (p), power (p, engB_enable, "Wavetable", colours::engineB), view (p), warpMode (p, engB_warp_mode)
     {
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &tables, &view, &warpMode })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &tables, &edit, &view, &warpMode })
             addAndMakeVisible (c);
 
-        const auto names = wavetables::getFactoryNames();
-        tables.addItemList (names, 1);
-        tables.addSeparator();
-        tables.addItem ("Load audio file...", 1000);
+        edit.setTooltip ("Draw this wavetable");
+        edit.onClick = [this] { if (onEdit) onEdit(); };
+        refreshTables();
         tables.setTitle ("Wavetable");
-        tables.onChange = [this, names]
+        tables.onChange = [this]
         {
             const int id = tables.getSelectedId();
-            if (id == 1000)
+            if (id == kLoad)
                 chooseFile();
+            else if (id >= kFirstFile)
+                loadFile (files[id - kFirstFile]);
             else if (id > 0)
                 processor.state.loadFactoryWavetable (id - 1);
             shownName = {};
@@ -615,6 +610,27 @@ namespace cortexia::ui
         startTimerHz (5);
     }
 
+    void EngineBPanel::refreshTables()
+    {
+        tables.clear (juce::dontSendNotification);
+        tables.addItemList (wavetables::getFactoryNames(), 1);
+        files = processor.presets.getWavetableFolder().findChildFiles (juce::File::findFiles, false, "*.wav");
+        files.sort();
+        if (! files.isEmpty())
+            tables.addSectionHeading ("Yours");
+        for (int i = 0; i < std::min (files.size(), kLoad - kFirstFile); ++i)
+            tables.addItem (files[i].getFileNameWithoutExtension(), kFirstFile + i);
+        tables.addSeparator();
+        tables.addItem ("Load audio file...", kLoad);
+        shownName = {};
+    }
+
+    void EngineBPanel::loadFile (const juce::File& file)
+    {
+        if (const auto r = processor.state.loadWavetableFile (file); r.failed())
+            showError (this, "Wavetable not loaded", r.getErrorMessage());
+    }
+
     void EngineBPanel::timerCallback()
     {
         if (const auto n = processor.state.getWavetableName(); n != shownName)
@@ -633,14 +649,12 @@ namespace cortexia::ui
 
     void EngineBPanel::chooseFile()
     {
-        chooser = std::make_unique<juce::FileChooser> ("Load a wavetable (2048 samples per frame) or a single cycle", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+        chooser = std::make_unique<juce::FileChooser> ("Load a wavetable (2048 samples per frame), a single cycle or a recorded note", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
             [safe = juce::Component::SafePointer<EngineBPanel> (this)] (const juce::FileChooser& fc)
             {
-                if (safe == nullptr || ! fc.getResult().existsAsFile())
-                    return;
-                if (const auto r = safe->processor.state.loadWavetableFile (fc.getResult()); r.failed())
-                    showError (safe, "Wavetable not loaded", r.getErrorMessage());
+                if (safe != nullptr && fc.getResult().existsAsFile())
+                    safe->loadFile (fc.getResult());
             });
     }
 
@@ -650,6 +664,8 @@ namespace cortexia::ui
         auto top = r.removeFromTop (24);
         power.setBounds (top.removeFromLeft (120));
         tables.setBounds (top.removeFromRight (190));
+        top.removeFromRight (6);
+        edit.setBounds (top.removeFromRight (48));
         r.removeFromTop (6);
         view.setBounds (r.removeFromTop (146));
         r.removeFromTop (4);

@@ -7,8 +7,8 @@ Two engines play every note together and can modulate each other at audio rate:
   oscillator bank, the rest from an inverse-FFT spectral engine locked to it in phase.
   Prism (inharmonic stretch), odd/even balance, blur, spectral unison and a drawable filter curve.
   Drop in a recorded note and its partials are read into the engine, or into a second shape to morph towards.
-- **Engine B, wavetable and FM.** Ten factory tables or your own WAV files, with PM, FM, AM,
-  RM and hard sync, eight-voice unison and 1x/2x/4x oversampling.
+- **Engine B, wavetable and FM.** Ten factory tables, your own WAV files or tables you draw
+  in the built-in editor, with PM, FM, AM, RM and hard sync, eight-voice unison and 1x/2x/4x oversampling.
 
 Beside them sit a clean sub oscillator, which can skip the filters, and a noise source with a color control.
 
@@ -37,20 +37,21 @@ On Linux, first install the JUCE dependencies:
 sudo apt-get install libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
 ```
 
-The results are in `build/Cortexia_artefacts`, and the plugins are also copied to your user
-plugin folder. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD Excavator, and newer).
+The results are in `build/Cortexia_artefacts`, and on macOS and Linux the plugins are also copied to your
+user plugin folder. On Windows, copy `Cortexia.vst3` to `C:\Program Files\Common Files\VST3` yourself: that folder
+needs administrator rights. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD Excavator, and newer).
 
 | CMake option | Default | |
 |---|---|---|
 | `CORTEXIA_BUILD_TESTS` | `ON` | Build `CortexiaTests` |
-| `CORTEXIA_COPY_PLUGIN` | `ON` | Copy plugins to the plugin folder after building |
+| `CORTEXIA_COPY_PLUGIN` | `ON`, on Windows `OFF` | Copy plugins to the plugin folder after building |
 | `CORTEXIA_LTO` | `ON` | Link-time optimisation |
 | `CORTEXIA_ASAN` | `OFF` | AddressSanitizer and UBSan |
 
 ## Tests
 
 `CortexiaTests` runs everything. Name one or more categories to run only those: `state`, `voice`,
-`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `theme`, `preset`, `macro`, `history`, `arp`, `analysis`, `realtime`. The UI and theme tests need a
+`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `theme`, `wavetable`, `preset`, `macro`, `history`, `arp`, `analysis`, `realtime`. The UI, theme and wavetable tests need a
 display, or `xvfb-run` on Linux.
 
 `CortexiaTests bench` measures CPU load per audio block, and the worst block at small buffer sizes.
@@ -61,6 +62,13 @@ display, or `xvfb-run` on Linux.
 - Draw in the partial editor to shape Engine A, and in the LFO editor to shape an LFO.
 - **Capture B → A** analyses what Engine B is playing and copies its spectrum to Engine A's partials.
 - The letter keys play notes when the window has focus.
+- **Edit** above Engine B's display opens the wavetable editor. Draw the wave on the left or its harmonics on the
+  right, start from a shape or from Engine A's partials, and arrange up to 256 frames below. **Morph** fills in the
+  frames between the ones you drew. Load a recorded note to turn it into a table that follows how the note changes.
+  Tables saved as WAV show up in Engine B's list, and every preset keeps its own copy.
+
+  ![The wavetable editor](docs/images/wavetable-editor.png)
+
 - The two-colored disc in the header opens the themes. Your choice is remembered and shared by every Cortexia window.
 
 ## Themes
