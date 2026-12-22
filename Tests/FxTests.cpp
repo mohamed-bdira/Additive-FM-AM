@@ -119,8 +119,12 @@ struct FxTests final : juce::UnitTest
                 for (int mode = 0; mode < 4; ++mode)
                 {
                     CortexiaAudioProcessor p;
-                    for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable })
+                    for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::eq_enable })
                         setParam (p, id, 1.0f);
+                    for (int id : { params::eq_low_gain, params::eq_mid1_gain, params::eq_mid2_gain, params::eq_high_gain })
+                        setParam (p, id, 18.0f);
+                    setParam (p, params::eq_mid1_q, 12.0f);
+                    setParam (p, params::eq_high_freq, 20000.0f);
                     setParam (p, params::dist_mode, (float) mode);
                     setParam (p, params::dist_drive, 36.0f);
                     setParam (p, params::ott_depth, 1.0f);
@@ -134,17 +138,92 @@ struct FxTests final : juce::UnitTest
                 }
         }
 
+        beginTest ("EQ does nothing when flat, and each band does what it says");
+        {
+            ParametricEq eq;
+            eq.prepare (48000.0);
+            const ParametricEq::Settings flat { { { 100.0f, 0.0f }, { 400.0f, 0.0f, 1.0f }, { 2500.0f, 0.0f, 1.0f }, { 8000.0f, 0.0f } } };
+            const auto dry = noise (4800, 0.5f);
+            const auto same = run (eq, flat, dry);
+            float worst = 0.0f;
+            for (size_t i = 0; i < dry.l.size(); ++i) worst = std::max (worst, std::abs (same.l[i] - dry.l[i]));
+            expectLessThan (worst, 1.0e-6f);
+
+            // Gain of a steady sine through the real filter, in dB
+            const auto measure = [&] (const ParametricEq::Settings& s, float hz)
+            {
+                eq.reset();
+                Stereo x { std::vector<float> (48000), std::vector<float> (48000) };
+                for (size_t i = 0; i < x.l.size(); ++i)
+                    x.l[i] = x.r[i] = 0.25f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / 48000.0);
+                const double before = rms (x.l, 24000, 48000);
+                return (float) juce::Decibels::gainToDecibels (rms (run (eq, s, x).l, 24000, 48000) / before);
+            };
+            for (int band = 0; band < ParametricEq::kNumBands; ++band)
+                for (float gain : { 12.0f, -12.0f })
+                {
+                    auto s = flat;
+                    s[(size_t) band].gainDb = gain;
+                    const bool shelf = band == 0 || band == 3;
+                    const float f = s[(size_t) band].hz;
+                    expectWithinAbsoluteError (measure (s, f), shelf ? gain * 0.5f : gain, 0.05f);
+                    expectWithinAbsoluteError (measure (s, band == 0 ? 20.0f : band == 3 ? 20000.0f : f * 30.0f > 20000.0f ? f / 30.0f : f * 30.0f), shelf ? gain : 0.0f, 0.3f);
+                    // The drawn curve is the real one.
+                    for (float hz : { 50.0f, 300.0f, 3000.0f, 12000.0f })
+                    {
+                        float drawn = 1.0f;
+                        for (int b = 0; b < ParametricEq::kNumBands; ++b)
+                            drawn *= ParametricEq::Coefs::make (b, s[(size_t) b], 48000.0f).gainAt (hz, 48000.0f);
+                        expectWithinAbsoluteError (juce::Decibels::gainToDecibels (drawn), measure (s, hz), 0.05f);
+                    }
+                }
+        }
+
+        beginTest ("Sweeping an EQ band does not click");
+        {
+            // A 220 Hz sine through a narrow boost sweeping four octaves, twice a second. Clicks are
+            // broadband, so what is left far above the sine shows them.
+            const auto residue = [&] (bool glide)
+            {
+                ParametricEq eq;
+                eq.prepare (48000.0);
+                ParametricEq::Settings s { { { 100.0f, 0.0f }, { 220.0f, 18.0f, 4.0f }, { 2500.0f, 0.0f, 1.0f }, { 8000.0f, 0.0f } } };
+                double y1 = 0.0, y2 = 0.0, y3 = 0.0, worst = 0.0;
+                for (int i = 0; i < 96000; i += 32)
+                {
+                    std::array<float, 32> l, r;
+                    for (int k = 0; k < 32; ++k)
+                        l[(size_t) k] = r[(size_t) k] = 0.1f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * (i + k) / 48000.0);
+                    s[1].hz = 220.0f * std::pow (2.0f, 2.0f * (float) std::sin (juce::MathConstants<double>::twoPi * 2.0 * i / 48000.0));
+                    if (glide)
+                        eq.process (l.data(), r.data(), 32, s);
+                    else
+                        for (int k = 0; k < 32; ++k)            // the same jumps, without the glide
+                            eq.process (l.data() + k, r.data() + k, 1, s);
+                    for (float v : l)
+                    {
+                        if (i > 4800) worst = std::max (worst, std::abs (v - 3.0 * y1 + 3.0 * y2 - y3));
+                        y3 = y2; y2 = y1; y1 = v;
+                    }
+                }
+                return juce::Decibels::gainToDecibels (worst);
+            };
+            const auto smooth = residue (true), stepped = residue (false);
+            logMessage ("  sweep residue: " + juce::String (smooth, 1) + " dB gliding, " + juce::String (stepped, 1) + " dB in steps");
+            expect (smooth < -65.0 && smooth < stepped - 12.0);
+        }
+
         beginTest ("Effect order: moves, repairs incomplete lists");
         {
             const auto text = [] (FxOrder o) { juce::String t; for (int i = 0; i < kNumFx; ++i) t << (int) o[i]; return t; };
             FxOrder o;
-            expectEquals (text (o), juce::String ("01234"));
+            expectEquals (text (o), juce::String ("012345"));
             o.move (Fx::Reverb, 1);
-            expectEquals (text (o), juce::String ("04123"));
+            expectEquals (text (o), juce::String ("041235"));
             o.move (Fx::Distortion, 99);
-            expectEquals (text (o), juce::String ("41230"));
-            expectEquals (text (FxOrder::fromList (std::vector<Fx> {})), juce::String ("01234"));
-            expectEquals (text (FxOrder::fromList (std::vector<Fx> { Fx::Reverb, Fx::Distortion, Fx::Reverb, Fx::Count })), juce::String ("40123"));
+            expectEquals (text (o), juce::String ("412350"));
+            expectEquals (text (FxOrder::fromList (std::vector<Fx> {})), juce::String ("012345"));
+            expectEquals (text (FxOrder::fromList (std::vector<Fx> { Fx::Reverb, Fx::Distortion, Fx::Reverb, Fx::Count })), juce::String ("450123"));
         }
 
         beginTest ("The order decides what each effect hears");

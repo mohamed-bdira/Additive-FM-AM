@@ -1,4 +1,5 @@
 #include "ModDragOverlay.h"
+#include "EqEditor.h"
 
 namespace cortexia::ui
 {
@@ -13,6 +14,24 @@ namespace cortexia::ui
         const auto text = v.toString();
         const int i = text.startsWith ("mod:") ? text.substring (4).getIntValue() : 0;
         return juce::isPositiveAndBelow (i, kNumModSources) ? static_cast<ModSource> (i) : ModSource::None;
+    }
+
+    void connectSource (CortexiaAudioProcessor& processor, ModSource source, int paramIndex, juce::Component* target)
+    {
+        const int slot = processor.state.matrix.findOrAllocate (source, paramIndex);
+        if (slot < 0)
+        {
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Modulation matrix is full")
+                .withMessage ("All 32 slots are in use. Clear one in the Matrix tab, then try again.").withButton ("OK")
+                .withAssociatedComponent (target), nullptr);
+            return;
+        }
+        if (! processor.state.matrix.getSlot (slot).isActive())
+        {
+            // LFOs swing both ways around the knob by default; everything else pushes it up.
+            const bool lfo = source >= ModSource::Lfo1 && source <= ModSource::Lfo4;
+            processor.state.matrix.setSlot (slot, { source, lfo, static_cast<std::int16_t> (paramIndex), lfo ? 0.15f : 0.3f });
+        }
     }
 
     //==============================================================================
@@ -155,21 +174,7 @@ namespace cortexia::ui
     void ModKnob::itemDropped (const SourceDetails& d)
     {
         hovering = false;
-        const auto source = parseModPayload (d.description);
-        const int slot = processor.state.matrix.findOrAllocate (source, index);
-        if (slot < 0)
-        {
-            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Modulation matrix is full")
-                .withMessage ("All 32 slots are in use. Clear one in the Matrix tab, then try again.").withButton ("OK")
-                .withAssociatedComponent (this), nullptr);
-            return;
-        }
-        if (! processor.state.matrix.getSlot (slot).isActive())
-        {
-            // LFOs swing both ways around the knob by default; everything else pushes it up.
-            const bool lfo = source >= ModSource::Lfo1 && source <= ModSource::Lfo4;
-            processor.state.matrix.setSlot (slot, { source, lfo, static_cast<std::int16_t> (index), lfo ? 0.15f : 0.3f });
-        }
+        connectSource (processor, parseModPayload (d.description), index, this);
         refreshConnections();
         repaint();
     }
@@ -301,27 +306,30 @@ namespace cortexia::ui
         setVisible (false);
     }
 
-    static void visitKnobs (juce::Component& c, const std::function<void (ModKnob&)>& fn)
+    static void visitTargets (juce::Component& c, const std::function<void (juce::Component&, juce::Rectangle<int> dial)>& fn)
     {
         for (auto* child : c.getChildren())
         {
             if (! child->isVisible())
                 continue;
             if (auto* knob = dynamic_cast<ModKnob*> (child))
-                fn (*knob);
+            {
+                if (knob->acceptsModulation())
+                    fn (*knob, knob->getDialBounds());
+            }
+            else if (auto* point = dynamic_cast<EqEditor::Point*> (child))
+                fn (*point, point->getLocalBounds());
             else
-                visitKnobs (*child, fn);
+                visitTargets (*child, fn);
         }
     }
 
     void ModDragOverlay::paint (juce::Graphics& g)
     {
         g.setColour (sourceColour (active).withAlpha (0.75f));
-        visitKnobs (root, [&] (ModKnob& k)
+        visitTargets (root, [&] (juce::Component& c, juce::Rectangle<int> dial)
         {
-            if (! k.acceptsModulation())
-                return;
-            const auto r = getLocalArea (&k, k.getDialBounds()).toFloat();
+            const auto r = getLocalArea (&c, dial).toFloat();
             const float d = std::min (r.getWidth(), r.getHeight()) - 1.0f;
             g.drawEllipse (juce::Rectangle<float> (d, d).withCentre (r.getCentre()), 1.5f);
         });

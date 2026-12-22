@@ -6,10 +6,10 @@
 
 namespace cortexia
 {
-    enum class Fx : std::uint8_t { Distortion, Ott, Chorus, Delay, Reverb, Count };
+    enum class Fx : std::uint8_t { Distortion, Ott, Chorus, Delay, Reverb, Eq, Count };
 
     inline constexpr int kNumFx = static_cast<int> (Fx::Count);
-    inline constexpr std::array<std::string_view, kNumFx> kFxNames { "distortion", "ott", "chorus", "delay", "reverb" };   // saved in presets
+    inline constexpr std::array<std::string_view, kNumFx> kFxNames { "distortion", "ott", "chorus", "delay", "reverb", "eq" };   // saved in presets
 
     // The order of the movable effects. Always holds each one exactly once, and fits in an atomic.
     class FxOrder

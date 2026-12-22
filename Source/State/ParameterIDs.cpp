@@ -25,6 +25,8 @@ namespace cortexia::params
             return juce::String (v, 2) + " " + unit;
         if (index == flt2_q)
             return juce::String (v, 1);
+        if (unit == "Q")
+            return juce::String (v, 2);
         return juce::String (juce::roundToInt (v * 100.0f)) + "%";
     }
 

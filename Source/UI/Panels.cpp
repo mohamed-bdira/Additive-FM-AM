@@ -1,4 +1,5 @@
 #include "Panels.h"
+#include "EqEditor.h"
 #include "StepEditor.h"
 #include "DSP/Engines/FactoryWavetables.h"
 
@@ -1098,7 +1099,7 @@ namespace cortexia::ui
 
         struct FxPage final : Panel, private juce::Timer
         {
-            struct Module { ParamToggle* power; ParamChoice* choice; std::vector<ModKnob*> knobs; int width; Grip* grip = nullptr; juce::Rectangle<int> box {}; };
+            struct Module { ParamToggle* power; ParamChoice* choice; std::vector<ModKnob*> knobs; int columns; Grip* grip = nullptr; juce::Rectangle<int> box {}; };
 
             explicit FxPage (CortexiaAudioProcessor& p) : Panel (p)
             {
@@ -1107,7 +1108,9 @@ namespace cortexia::ui
                 add ("Chorus", chorus_enable, -1, { { chorus_rate, "Rate" }, { chorus_depth, "Depth" }, { chorus_mix, "Mix" } }, 2);
                 add ("Delay", delay_enable, delay_sync, { { delay_time, "Time" }, { delay_feedback, "Feedback" }, { delay_blur, "Blur" }, { delay_mix, "Mix" } }, 3);
                 add ("Reverb", reverb_enable, -1, { { reverb_size, "Size" }, { reverb_decay, "Decay" }, { reverb_damp, "Damping" }, { reverb_mix, "Mix" } }, 2);
-                add ("Limiter", limiter_enable, -1, { { limiter_ceiling, "Ceiling" }, { limiter_release, "Release" } }, 2);
+                add ("EQ", eq_enable, -1, {}, 3);
+                addAndMakeVisible (eq);
+                add ("Limiter", limiter_enable, -1, { { limiter_ceiling, "Ceiling" }, { limiter_release, "Release" } }, 1);
 
                 // All but the limiter, which always comes last to protect the output
                 for (int i = 0; i < kNumFx; ++i)
@@ -1156,6 +1159,8 @@ namespace cortexia::ui
                         if (c != nullptr) c->toFront (false);
                     for (auto* k : m.knobs)
                         k->toFront (false);
+                    if (fx == Fx::Eq)
+                        eq.toFront (false);
                 }
                 dragX = juce::jlimit (0, getWidth() - m.box.getWidth(), dragStart + distance);
 
@@ -1175,9 +1180,9 @@ namespace cortexia::ui
                 setOrder (next);
             }
 
-            void add (const char* name, int enable, int choice, std::initializer_list<std::pair<int, const char*>> list, int width)
+            void add (const char* name, int enable, int choice, std::initializer_list<std::pair<int, const char*>> list, int columns)
             {
-                Module m { powers.add (new ParamToggle (processor, enable, name, colours::filter)), nullptr, {}, width };
+                Module m { powers.add (new ParamToggle (processor, enable, name, colours::filter)), nullptr, {}, columns };
                 addAndMakeVisible (m.power);
                 if (choice >= 0)
                 {
@@ -1200,18 +1205,20 @@ namespace cortexia::ui
             void resized() override
             {
                 shown = processor.state.fxOrder.load();
-                int units = 0;
+                // A single column still has to fit its name.
+                const auto widthOf = [] (const Module& m) { return std::max (1.4f, static_cast<float> (m.columns)); };
+                float units = 0.0f;
                 for (const auto& m : modules)
-                    units += m.width;
+                    units += widthOf (m);
                 auto r = getLocalBounds();
-                const float unit = static_cast<float> (r.getWidth()) / static_cast<float> (units);
+                const float unit = static_cast<float> (r.getWidth()) / units;
                 float x = 0.0f;
                 for (int position = 0; position < static_cast<int> (modules.size()); ++position)
                 {
                     const int index = position < kNumFx ? static_cast<int> (shown[position]) : position;
                     auto& m = modules[static_cast<size_t> (index)];
-                    auto box = juce::Rectangle<float> (x, 0.0f, unit * static_cast<float> (m.width), static_cast<float> (r.getHeight())).toNearestInt().reduced (3, 0);
-                    x += unit * static_cast<float> (m.width);
+                    auto box = juce::Rectangle<float> (x, 0.0f, unit * widthOf (m), static_cast<float> (r.getHeight())).toNearestInt().reduced (3, 0);
+                    x += unit * widthOf (m);
                     if (index == dragged)
                     {
                         box.setX (dragX);
@@ -1223,8 +1230,10 @@ namespace cortexia::ui
                     if (m.grip != nullptr)
                         m.grip->setBounds (head.removeFromRight (22));
                     m.power->setBounds (head);
+                    if (index == static_cast<int> (Fx::Eq))
+                        eq.setBounds (box.reduced (2, 0));
                     auto grid = box;
-                    const int columns = m.width, rowHeight = grid.getHeight() / 2, colWidth = grid.getWidth() / columns;
+                    const int columns = m.columns, rowHeight = grid.getHeight() / 2, colWidth = grid.getWidth() / columns;
                     int cell = 0;
                     const auto next = [&]
                     {
@@ -1248,6 +1257,7 @@ namespace cortexia::ui
             std::vector<Module> modules;
             juce::OwnedArray<Grip> grips;
             Plate plate;
+            EqEditor eq { processor };
             FxOrder shown;
             int dragged = -1, dragStart = 0, dragX = 0;
             juce::OwnedArray<ParamToggle> powers;

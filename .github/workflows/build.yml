@@ -25,10 +25,17 @@ jobs:
         include:
           - { name: Linux, os: ubuntu-24.04, cmake: "" }
           - { name: macOS, os: macos-15-intel, cmake: "-DCMAKE_OSX_ARCHITECTURES='arm64;x86_64'" }
-          - { name: Windows, os: windows-2022, cmake: "-A x64" }
+          - { name: Windows, os: windows-2022, cmake: "-G Ninja" }
     defaults:
       run:
         shell: bash
+    env:
+      # Compiled files are kept between runs, so only what changed is built again. Release tags are
+      # built from scratch, with link-time optimisation, which is slow and cannot be cached.
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,13 +47,60 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev libfreetype-dev \
             libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
-            libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb
+            libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb ccache
+
+      - name: Install ccache
+        if: runner.os != 'Linux'
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   file=ccache-4.12.1-darwin.tar.gz;         sum=4cc7353ecfb53102512c1affc09fd52600421c66b8abaeb071a3babd3bf8f530 ;;
+            Windows) file=ccache-4.12.1-windows-x86_64.zip;    sum=98aea520d66905b8ba7a8e648a4cc0ca941d5e119d441f1e879a4a9045bf18f6 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/ccache/ccache/releases/download/v4.12.1/$file"
+          echo "$sum  $file" > ccache.sha256
+          if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 -c ccache.sha256; else sha256sum -c ccache.sha256; fi
+          mkdir ccache
+          if [ "$RUNNER_OS" = macOS ]; then tar xzf "$file" -C ccache; else 7z x -y "$file" -occache > /dev/null; fi
+          cd "$(dirname "$(find ccache -type f \( -name ccache -o -name ccache.exe \) | head -1)")"
+          if [ "$RUNNER_OS" = Windows ]; then pwd -W; else pwd; fi >> "$GITHUB_PATH"
+
+      # Ninja, unlike the Visual Studio generator, can run the compiler through ccache.
+      - name: Set up the Visual Studio compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" > nul && set" |
+            Where-Object { $_ -match '^(PATH|INCLUDE|LIB|LIBPATH)=' } |
+            Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "CC=cl", "CXX=cl" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Restore compiled files
+        if: env.RELEASE != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ matrix.name }}-
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCORTEXIA_COPY_PLUGIN=OFF ${{ matrix.cmake }}
+        run: |
+          if [ "$RELEASE" = true ]; then speed="-DCORTEXIA_LTO=ON"
+          else speed="-DCORTEXIA_LTO=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache"; fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCORTEXIA_COPY_PLUGIN=OFF $speed ${{ matrix.cmake }}
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4
+        run: |
+          cmake --build build --config Release --parallel 4
+          ccache --show-stats
+
+      - name: Keep compiled files
+        if: env.RELEASE != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Test
         run: |
