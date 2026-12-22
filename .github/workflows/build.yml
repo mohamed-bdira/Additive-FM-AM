@@ -107,6 +107,18 @@ jobs:
           tests=$(find build/Tests -type f \( -name CortexiaTests -o -name CortexiaTests.exe \) | head -1)
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$tests"; else "$tests"; fi
 
+      - name: Check that nothing else has to be installed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $artefacts = 'build/Cortexia_artefacts/Release'
+          foreach ($file in "$artefacts/VST3/Cortexia.vst3/Contents/x86_64-win/Cortexia.vst3", "$artefacts/Standalone/Cortexia.exe") {
+            $imports = dumpbin /nologo /dependents $file
+            if ($LASTEXITCODE) { throw "Could not read $file" }
+            $imports
+            if ($imports -match 'VCRUNTIME|MSVCP|CONCRT|VCOMP|api-ms-win-crt') { throw "$file needs the Visual C++ runtime" }
+          }
+
       - name: Validate the VST3 with pluginval
         run: |
           curl -fsSLo pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_$RUNNER_OS.zip"

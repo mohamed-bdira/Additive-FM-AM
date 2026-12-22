@@ -20,6 +20,9 @@ option(CORTEXIA_COPY_PLUGIN "Copy built plugins to the plugin folders" ${CORTEXI
 option(CORTEXIA_LTO "Link-time optimisation in Release (slower builds)" ON)
 option(CORTEXIA_ASAN "Build with AddressSanitizer and UBSan" OFF)
 
+# Build the Visual C++ runtime in, so the plugin loads on PCs that do not have it installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 if(APPLE)
     enable_language(OBJC OBJCXX)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
