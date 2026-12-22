@@ -1,4 +1,6 @@
 #include "SynthState.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "DSP/Engines/FactoryWavetables.h"
 
 namespace cortexia
 {
@@ -55,6 +57,92 @@ namespace cortexia
         msegs[static_cast<size_t> (index)] = std::move (shape);
     }
 
+    void SynthState::loadFactoryWavetable (int index)
+    {
+        const auto names = wavetables::getFactoryNames();
+        index = std::clamp (index, 0, names.size() - 1);
+        {
+            const juce::ScopedLock sl (editLock);
+            if (wavetableSource.name == names[index])
+                return;
+        }
+        setUserWavetable (names[index], wavetables::generate (index));
+    }
+
+    void SynthState::setUserWavetable (const juce::String& name, std::vector<float> frames)
+    {
+        const auto size = static_cast<size_t> (kWavetableSize);
+        const size_t count = std::clamp<size_t> ((frames.size() + size - 1) / size, 1, static_cast<size_t> (kWavetableFrames));
+        frames.resize (count * size);
+
+        auto table = std::make_shared<const MipmapWavetable> (frames.data(), static_cast<int> (count));
+        const juce::ScopedLock sl (editLock);
+        wavetableSource = { name, std::move (frames) };
+        wavetable.set (std::move (table));
+        ++revision;
+    }
+
+    juce::Result SynthState::loadWavetableFile (const juce::File& file)
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        if (reader == nullptr)
+            return juce::Result::fail (file.getFileName() + " is not a readable audio file.");
+        if (reader->lengthInSamples < 16)
+            return juce::Result::fail (file.getFileName() + " is too short to hold a waveform.");
+
+        const auto maxLength = static_cast<juce::int64> (kWavetableFrames) * kWavetableSize;
+        const int length = static_cast<int> (std::min (reader->lengthInSamples, maxLength));
+        juce::AudioBuffer<float> buffer (static_cast<int> (std::max (1u, reader->numChannels)), length);
+        reader->read (&buffer, 0, length, 0, true, true);
+        const float* src = buffer.getReadPointer (0);
+
+        std::vector<float> frames;
+        if (length < kWavetableSize)
+        {
+            // Shorter than one frame: treat the file as a single cycle and stretch it.
+            frames.resize (static_cast<size_t> (kWavetableSize));
+            for (int i = 0; i < kWavetableSize; ++i)
+            {
+                const float x = static_cast<float> (i) * static_cast<float> (length) / kWavetableSize;
+                const int a = static_cast<int> (x);
+                frames[static_cast<size_t> (i)] = math::lerp (src[a], src[(a + 1) % length], x - static_cast<float> (a));
+            }
+        }
+        else
+            frames.assign (src, src + length / kWavetableSize * kWavetableSize);
+
+        float peak = 0.0f;
+        for (auto& v : frames)
+        {
+            v = math::isFinite (v) ? v : 0.0f;
+            peak = std::max (peak, std::abs (v));
+        }
+        if (peak < 1.0e-6f)
+            return juce::Result::fail (file.getFileName() + " is silent.");
+        for (auto& v : frames)
+            v /= peak;
+
+        auto name = file.getFileNameWithoutExtension();
+        if (wavetables::indexOf (name) >= 0)
+            name << " (file)";     // factory names are reserved: they are saved without their data
+        setUserWavetable (name, std::move (frames));
+        return juce::Result::ok();
+    }
+
+    juce::String SynthState::getWavetableName() const
+    {
+        const juce::ScopedLock sl (editLock);
+        return wavetableSource.name;
+    }
+
+    std::vector<float> SynthState::getWavetableFrames() const
+    {
+        const juce::ScopedLock sl (editLock);
+        return wavetableSource.frames;
+    }
+
     void SynthState::resetToDefaults()
     {
         for (int k = 0; k < kMaxPartials; ++k)
@@ -62,6 +150,7 @@ namespace cortexia
         for (int i = 0; i < kSpectralCurveSize; ++i)
             setCurvePoint (i, 1.0f);
         matrix.clear();
+        loadFactoryWavetable (0);
         setMseg (0, MsegShape::sine());
         setMseg (1, MsegShape::triangle());
         setMseg (2, MsegShape::sawDown());
@@ -83,6 +172,24 @@ namespace cortexia
             auto* e = xml->createNewChildElement ("Mseg");
             e->setAttribute ("index", i);
             e->addTextElement (encodeFloats (flat));
+        }
+
+        {
+            const juce::ScopedLock sl (editLock);
+            auto* e = xml->createNewChildElement ("Wavetable");
+            e->setAttribute ("name", wavetableSource.name);
+            e->setAttribute ("factory", wavetables::indexOf (wavetableSource.name) >= 0 ? 1 : 0);
+            if (! e->getBoolAttribute ("factory"))
+            {
+                // 16-bit and deflated: a full 256-frame table would otherwise add 2.7 MB of text.
+                juce::MemoryOutputStream packed;
+                {
+                    juce::GZIPCompressorOutputStream zip (packed, 6);
+                    for (float v : wavetableSource.frames)
+                        zip.writeShort (static_cast<short> (juce::roundToInt (std::clamp (v, -1.0f, 1.0f) * 32767.0f)));
+                }
+                e->addTextElement (juce::Base64::toBase64 (packed.getData(), packed.getDataSize()));
+            }
         }
 
         auto* mods = xml->createNewChildElement ("ModMatrix");
@@ -115,6 +222,27 @@ namespace cortexia
         if (auto* e = xml->getChildByName ("FilterCurve"); e != nullptr && decodeFloats (e->getAllSubText(), values))
             for (int i = 0; i < kSpectralCurveSize && i < static_cast<int> (values.size()); ++i)
                 setCurvePoint (i, values[static_cast<size_t> (i)]);
+
+        if (auto* e = xml->getChildByName ("Wavetable"))
+        {
+            const auto name = e->getStringAttribute ("name");
+            juce::MemoryOutputStream packed;
+            if (e->getBoolAttribute ("factory"))
+                loadFactoryWavetable (std::max (0, wavetables::indexOf (name)));
+            else if (juce::Base64::convertFromBase64 (packed, e->getAllSubText()))
+            {
+                juce::MemoryInputStream in (packed.getData(), packed.getDataSize(), false);
+                juce::GZIPDecompressorInputStream unzip (in);
+                std::vector<float> frames (static_cast<size_t> (kWavetableFrames * kWavetableSize));
+                std::vector<juce::uint8> bytes (frames.size() * 2);
+                const auto got = static_cast<size_t> (std::max (0, unzip.read (bytes.data(), static_cast<int> (bytes.size())))) / 2;
+                for (size_t i = 0; i < got; ++i)
+                    frames[i] = static_cast<float> (static_cast<short> (juce::ByteOrder::littleEndianShort (bytes.data() + i * 2))) / 32767.0f;
+                frames.resize (got);
+                if (got > 0)
+                    setUserWavetable (name, std::move (frames));
+            }
+        }
 
         for (auto* e : xml->getChildWithTagNameIterator ("Mseg"))
         {

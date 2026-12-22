@@ -1,10 +1,12 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "DSP/SynthEngine.h"
 #include "State/ParameterIDs.h"
 #include "State/PresetManager.h"
 #include "State/SynthState.h"
 
-class CortexiaAudioProcessor final : public juce::AudioProcessor
+class CortexiaAudioProcessor final : public juce::AudioProcessor,
+                                     private juce::Timer
 {
 public:
     CortexiaAudioProcessor();
@@ -39,8 +41,14 @@ public:
     cortexia::SynthState state;
     cortexia::PresetManager presets;
 
+    void panic() noexcept { engine.panic(); }
+    int getNumActiveVoices() const noexcept { return engine.getNumActiveVoices(); }
+
 private:
+    void timerCallback() override;
+
     cortexia::params::RawValues rawParams;
+    cortexia::SynthEngine engine;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CortexiaAudioProcessor)
 };
