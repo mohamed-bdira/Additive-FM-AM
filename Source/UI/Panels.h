@@ -161,7 +161,13 @@ namespace cortexia::ui
         explicit EngineBPanel (CortexiaAudioProcessor&);
         ~EngineBPanel() override { stopTimer(); }
         void resized() override;
+        void refreshTables();               // re-reads the folder of saved tables
+        std::function<void()> onEdit;
     private:
+        static constexpr int kFirstFile = 100, kLoad = 10000;       // menu ids; factory tables start at 1
+        void loadFile (const juce::File&);
+        juce::Array<juce::File> files;
+        juce::TextButton edit { "Edit" };
         void timerCallback() override;
         void chooseFile();
         ParamToggle power;

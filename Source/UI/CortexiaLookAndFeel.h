@@ -10,6 +10,8 @@ namespace cortexia::ui
 
     juce::Font font (float height, bool strong = false);
 
+    void showError (juce::Component*, const juce::String& title, const juce::String& message);
+
     class CortexiaLookAndFeel final : public juce::LookAndFeel_V4
     {
     public:

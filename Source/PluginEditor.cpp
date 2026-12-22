@@ -5,7 +5,7 @@ using namespace cortexia::ui;
 static const char kTypingKeys[] = "awsedftgyhujkolp;";   // C to E, an octave and a third up
 
 CortexiaAudioProcessorEditor::CortexiaAudioProcessorEditor (CortexiaAudioProcessor& p)
-    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), sources (p), filters (p), macros (p), deck (p), browser (p)
+    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), sources (p), filters (p), macros (p), deck (p), wavetableEditor (p), browser (p)
 {
     typedNotes.fill (-1);
     header.onTheme = [this] (int i)
@@ -20,9 +20,20 @@ CortexiaAudioProcessorEditor::CortexiaAudioProcessorEditor (CortexiaAudioProcess
     addAndMakeVisible (content);
     for (auto* c : std::initializer_list<juce::Component*> { &header, &engineA, &hub, &engineB, &sources, &filters, &macros, &deck })
         content.addAndMakeVisible (c);
+    content.addChildComponent (wavetableEditor);
     content.addChildComponent (browser);
     content.addChildComponent (overlay);
     header.onBrowse = [this] { browser.isVisible() ? browser.close() : browser.open(); };
+    engineB.onEdit = [this] { wavetableEditor.open(); };
+    wavetableEditor.onSaved = [this] { engineB.refreshTables(); };
+    wavetableEditor.onToggle = [this] (bool isOpen)
+    {
+        // It covers these. Hidden, they also stop being targets for dragged modulation.
+        for (auto* c : std::initializer_list<juce::Component*> { &engineA, &hub, &engineB, &sources, &filters })
+            c->setVisible (! isOpen);
+        if (! isOpen)
+            grabKeyboardFocus();
+    };
     browser.onClose = [this] { grabKeyboardFocus(); };
 
     setWantsKeyboardFocus (true);
@@ -60,6 +71,7 @@ void CortexiaAudioProcessorEditor::resized()
     filters.setBounds (320, 396, 960, 134);
     macros.setBounds (0, 530, 320, 270);
     deck.setBounds (320, 530, 960, 270);
+    wavetableEditor.setBounds (0, 56, kWidth, 474);
     browser.setBounds (0, 56, kWidth, kHeight - 56);
     overlay.setBounds (0, 0, kWidth, kHeight);
 }

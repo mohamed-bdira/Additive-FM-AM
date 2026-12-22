@@ -18,6 +18,10 @@ namespace cortexia
         // samples holds numFrames consecutive cycles of kWavetableSize samples.
         MipmapWavetable (const float* samples, int numFramesToUse);
 
+        // One pointer per frame. Where reuse[f] >= 0, frame f is copied ready-made from that frame of
+        // previous, which makes editing one frame of a long table quick.
+        MipmapWavetable (const std::vector<const float*>& frames, const MipmapWavetable* previous, const std::vector<int>& reuse);
+
         int getNumFrames() const noexcept { return numFrames; }
 
         // Points at phase 0 of frame 0; frames are kStride apart and [-1, kWavetableSize + 2] is readable.
@@ -50,6 +54,9 @@ namespace cortexia
         }
 
     private:
+        const float* row (int mip, int frame) const noexcept { return data.data() + static_cast<size_t> (mip * numFrames + frame) * static_cast<size_t> (kStride); }
+        float* row (int mip, int frame) noexcept { return data.data() + static_cast<size_t> (mip * numFrames + frame) * static_cast<size_t> (kStride); }
+
         int numFrames;
         std::vector<float> data;
     };

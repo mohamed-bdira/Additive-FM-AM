@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "UI/Panels.h"
 #include "UI/PresetBrowser.h"
+#include "UI/WavetableEditor.h"
 
 class CortexiaAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            public juce::DragAndDropContainer,
@@ -26,6 +27,7 @@ public:
 
     cortexia::ui::DeckPanel& getDeck() noexcept { return deck; }
     cortexia::ui::PresetBrowser& getBrowser() noexcept { return browser; }
+    cortexia::ui::WavetableEditor& getWavetableEditor() noexcept { return wavetableEditor; }
     cortexia::ui::HeaderPanel& getHeader() noexcept { return header; }
     cortexia::ui::NeuralVisualizer& getVisualizer() noexcept { return hub.visualizer; }
 
@@ -48,6 +50,7 @@ private:
     cortexia::ui::FilterPanel filters;
     cortexia::ui::MacroPanel macros;
     cortexia::ui::DeckPanel deck;
+    cortexia::ui::WavetableEditor wavetableEditor;
     cortexia::ui::PresetBrowser browser;
     cortexia::ui::ModDragOverlay overlay { content };
     juce::TooltipWindow tooltips { this, 600 };

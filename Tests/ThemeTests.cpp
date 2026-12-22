@@ -126,6 +126,12 @@ struct ThemeTests final : juce::UnitTest
                 expectEquals (differingPixels (picture (*live), picture (*fresh)), 0, juce::String (all[(size_t) i].name) + " browser");
                 save (picture (*live), "browser-" + juce::String (all[(size_t) i].name));
                 live->getBrowser().close();
+                fresh->getBrowser().close();
+                for (auto* e : { live.get(), fresh.get() })
+                    e->getWavetableEditor().open();
+                expectEquals (differingPixels (picture (*live), picture (*fresh)), 0, juce::String (all[(size_t) i].name) + " wavetable editor");
+                save (live->createComponentSnapshot (live->getLocalBounds(), true, 1.5f), "wavetable-" + juce::String (all[(size_t) i].name));
+                live->getWavetableEditor().close();
 
             }
         }
