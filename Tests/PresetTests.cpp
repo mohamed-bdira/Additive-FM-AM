@@ -9,13 +9,38 @@ struct PresetTests final : juce::UnitTest
 {
     PresetTests() : UnitTest ("Presets", "preset") {}
 
+    // Where the energy of a chord sits, as dB of the total in five bands
+    static juce::String tone (const juce::AudioBuffer<float>& b)
+    {
+        static constexpr double edges[] { 25.0, 120.0, 400.0, 2000.0, 6000.0, 20000.0 };
+        std::array<double, 5> bands {};
+        juce::dsp::FFT fft (14);
+        for (int c = 0; c < 2; ++c)
+            for (int start = 0; start + 16384 <= 72000; start += 16384)
+            {
+                std::vector<float> d (32768, 0.0f);
+                for (int i = 0; i < 16384; ++i)
+                    d[(size_t) i] = b.getSample (c, start + i) * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / 16384.0f));
+                fft.performFrequencyOnlyForwardTransform (d.data(), true);
+                for (int k = 1; k < 8192; ++k)
+                    for (size_t e = 0; e < 5; ++e)
+                        if (const double hz = k * 48000.0 / 16384.0; hz >= edges[e] && hz < edges[e + 1])
+                            bands[e] += (double) d[(size_t) k] * d[(size_t) k];
+            }
+        double total = 1.0e-12;
+        for (double e : bands) total += e;
+        juce::String s;
+        for (double e : bands) s << juce::String (10.0 * std::log10 (e / total + 1.0e-9), 1).paddedLeft (' ', 7);
+        return s;
+    }
+
     void runTest() override
     {
         const auto& all = factory::getPresets();
 
         beginTest ("Presets have unique names, valid content and four named macros");
         {
-            expectGreaterOrEqual ((int) all.size(), 80);
+            expectEquals ((int) all.size(), 100);
             juce::StringArray names;
             for (const auto& p : all)
             {
@@ -57,7 +82,7 @@ struct PresetTests final : juce::UnitTest
             for (int s = 0; s + 4800 <= 72000; s += 4800)
                 loudest = std::max (loudest, (double) out.getRMSLevel (0, s, 4800));
             const double db = juce::Decibels::gainToDecibels (loudest);
-            logMessage ("  " + juce::String (preset.name).paddedRight (' ', 20) + juce::String (db, 1) + " dB RMS");
+            logMessage ("  " + juce::String (preset.name).paddedRight (' ', 20) + juce::String (db, 1) + " dB RMS   " + tone (out));
             expect (db > -30.0 && db < -4.0, juce::String (preset.name) + " " + juce::String (db, 1) + " dB");
         }
 
