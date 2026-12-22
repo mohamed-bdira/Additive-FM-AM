@@ -107,6 +107,44 @@ struct UiTests final : juce::UnitTest
             expectEquals (p.presets.getCurrentName(), juce::String ("Init"));
         }
 
+        beginTest ("Effects are reordered by dragging and with the arrow keys, one undo step each");
+        {
+            CortexiaAudioProcessor p;
+            std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
+            editor->getDeck().showPage (3);
+            std::vector<juce::Component*> all;
+            collect (*editor, all);
+            const auto it = std::find_if (all.begin(), all.end(), [] (auto* c) { return c->getTitle() == "Move Distortion"; });
+            expect (it != all.end());
+            auto& grip = **it;
+            const auto event = [&] (float dx)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                const auto source = juce::Desktop::getInstance().getMainMouseSource();
+                const juce::Point<float> down (5.0f, 5.0f);
+                // Distances are measured from the press, wherever the handle has moved to since.
+                return juce::MouseEvent (source, down + juce::Point<float> (dx, 0.0f), {}, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                         &grip, &grip, now, down, now, 1, true);
+            };
+            const auto order = [&p] { juce::String t; for (int i = 0; i < kNumFx; ++i) t << (int) p.state.fxOrder.load()[i]; return t; };
+            grip.mouseDrag (event (40.0f));
+            expectEquals (order(), juce::String ("01234"));
+            grip.mouseDrag (event (330.0f));
+            expectEquals (order(), juce::String ("12034"));
+            snapshot (*editor, "reorder");
+            grip.mouseDrag (event (2000.0f));
+            expectEquals (order(), juce::String ("12340"));      // never past the limiter
+            grip.mouseUp (event (2000.0f));
+            p.history.update();
+            expect (grip.keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+            expectEquals (order(), juce::String ("12304"));
+            p.history.update();
+            p.history.undo();
+            expectEquals (order(), juce::String ("12340"));
+            p.history.undo();
+            expectEquals (order(), juce::String ("01234"));
+        }
+
         beginTest ("Dropping a source on a knob connects it once");
         {
             CortexiaAudioProcessor p;

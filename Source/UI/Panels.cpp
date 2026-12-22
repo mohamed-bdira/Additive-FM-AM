@@ -1049,9 +1049,56 @@ namespace cortexia::ui
             juce::Viewport viewport;
         };
 
-        struct FxPage final : Panel
+        // Six dots: the handle an effect is dragged by. Arrow keys move it too.
+        struct Grip final : juce::Component
         {
-            struct Module { ParamToggle* power; ParamChoice* choice; std::vector<ModKnob*> knobs; int width; };
+            explicit Grip (const juce::String& name)
+            {
+                setTitle ("Move " + name);
+                setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+                setWantsKeyboardFocus (true);
+            }
+            void paint (juce::Graphics& g) override
+            {
+                g.setColour (isMouseOverOrDragging() || hasKeyboardFocus (true) ? colours::text : colours::dim.withAlpha (0.6f));
+                const auto c = getLocalBounds().toFloat().getCentre();
+                for (int x = 0; x < 2; ++x)
+                    for (int y = 0; y < 3; ++y)
+                        g.fillEllipse (c.x - 4.0f + 5.0f * static_cast<float> (x), c.y - 6.5f + 5.0f * static_cast<float> (y), 2.6f, 2.6f);
+            }
+            void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+            void mouseExit (const juce::MouseEvent&) override { repaint(); }
+            void focusGained (FocusChangeType) override { repaint(); }
+            void focusLost (FocusChangeType) override { repaint(); }
+            void mouseDrag (const juce::MouseEvent& e) override { onDrag (e.getDistanceFromDragStartX()); }
+            void mouseUp (const juce::MouseEvent&) override { onDrop(); repaint(); }
+            bool keyPressed (const juce::KeyPress& k) override
+            {
+                const int step = k == juce::KeyPress::leftKey ? -1 : k == juce::KeyPress::rightKey ? 1 : 0;
+                if (step != 0)
+                    onStep (step);
+                return step != 0;
+            }
+            std::function<void (int)> onDrag, onStep;
+            std::function<void()> onDrop;
+        };
+
+        // Hides whatever the lifted effect passes over
+        struct Plate final : juce::Component
+        {
+            void paint (juce::Graphics& g) override
+            {
+                const auto b = getLocalBounds().toFloat();
+                g.setColour (colours::raised);
+                g.fillRoundedRectangle (b, 5.0f);
+                g.setColour (colours::filter);
+                g.drawRoundedRectangle (b.reduced (0.75f), 5.0f, 1.5f);
+            }
+        };
+
+        struct FxPage final : Panel, private juce::Timer
+        {
+            struct Module { ParamToggle* power; ParamChoice* choice; std::vector<ModKnob*> knobs; int width; Grip* grip = nullptr; juce::Rectangle<int> box {}; };
 
             explicit FxPage (CortexiaAudioProcessor& p) : Panel (p)
             {
@@ -1061,6 +1108,71 @@ namespace cortexia::ui
                 add ("Delay", delay_enable, delay_sync, { { delay_time, "Time" }, { delay_feedback, "Feedback" }, { delay_blur, "Blur" }, { delay_mix, "Mix" } }, 3);
                 add ("Reverb", reverb_enable, -1, { { reverb_size, "Size" }, { reverb_decay, "Decay" }, { reverb_damp, "Damping" }, { reverb_mix, "Mix" } }, 2);
                 add ("Limiter", limiter_enable, -1, { { limiter_ceiling, "Ceiling" }, { limiter_release, "Release" } }, 2);
+
+                // All but the limiter, which always comes last to protect the output
+                for (int i = 0; i < kNumFx; ++i)
+                {
+                    auto& m = modules[static_cast<size_t> (i)];
+                    const auto fx = static_cast<Fx> (i);
+                    m.grip = grips.add (new Grip (m.power->getButtonText()));
+                    addAndMakeVisible (m.grip);
+                    m.grip->onDrag = [this, fx] (int distance) { drag (fx, distance); };
+                    m.grip->onDrop = [this] { dragged = -1; plate.setVisible (false); resized(); repaint(); };
+                    m.grip->onStep = [this, fx] (int step)
+                    {
+                        auto order = processor.state.fxOrder.load();
+                        order.move (fx, order.positionOf (fx) + step);
+                        setOrder (order);
+                    };
+                }
+                addChildComponent (plate);
+                startTimerHz (10);
+            }
+            ~FxPage() override { stopTimer(); }
+
+            void timerCallback() override
+            {
+                if (dragged < 0 && ! (shown == processor.state.fxOrder.load()))
+                    resized();
+            }
+
+            void setOrder (FxOrder order)
+            {
+                processor.state.fxOrder.store (order);
+                resized();
+                repaint();
+            }
+
+            void drag (Fx fx, int distance)
+            {
+                auto& m = modules[static_cast<size_t> (fx)];
+                if (dragged < 0)
+                {
+                    dragged = static_cast<int> (fx);
+                    dragStart = m.box.getX();
+                    plate.setVisible (true);
+                    plate.toFront (false);
+                    for (juce::Component* c : { static_cast<juce::Component*> (m.power), static_cast<juce::Component*> (m.choice), static_cast<juce::Component*> (m.grip) })
+                        if (c != nullptr) c->toFront (false);
+                    for (auto* k : m.knobs)
+                        k->toFront (false);
+                }
+                dragX = juce::jlimit (0, getWidth() - m.box.getWidth(), dragStart + distance);
+
+                // With this effect lifted out and the gap closed, it goes behind each one it covers by half.
+                const auto order = processor.state.fxOrder.load();
+                int position = 0, x = 0;
+                for (int i = 0; i < kNumFx; ++i)
+                    if (const auto& other = modules[static_cast<size_t> (order[i])]; order[i] != fx)
+                    {
+                        const int w = other.box.getWidth() + 6;
+                        if (dragX > x + w / 2)
+                            ++position;
+                        x += w;
+                    }
+                auto next = order;
+                next.move (fx, position);
+                setOrder (next);
             }
 
             void add (const char* name, int enable, int choice, std::initializer_list<std::pair<int, const char*>> list, int width)
@@ -1080,26 +1192,37 @@ namespace cortexia::ui
             void paint (juce::Graphics& g) override
             {
                 g.setColour (colours::raised.withAlpha (0.55f));
-                for (const auto& b : boxes)
-                    g.fillRoundedRectangle (b.toFloat(), 5.0f);
+                for (size_t i = 0; i < modules.size(); ++i)
+                    if (static_cast<int> (i) != dragged)
+                        g.fillRoundedRectangle (modules[i].box.toFloat(), 5.0f);
             }
 
             void resized() override
             {
-                boxes.clear();
+                shown = processor.state.fxOrder.load();
                 int units = 0;
                 for (const auto& m : modules)
                     units += m.width;
                 auto r = getLocalBounds();
                 const float unit = static_cast<float> (r.getWidth()) / static_cast<float> (units);
                 float x = 0.0f;
-                for (auto& m : modules)
+                for (int position = 0; position < static_cast<int> (modules.size()); ++position)
                 {
+                    const int index = position < kNumFx ? static_cast<int> (shown[position]) : position;
+                    auto& m = modules[static_cast<size_t> (index)];
                     auto box = juce::Rectangle<float> (x, 0.0f, unit * static_cast<float> (m.width), static_cast<float> (r.getHeight())).toNearestInt().reduced (3, 0);
                     x += unit * static_cast<float> (m.width);
-                    boxes.push_back (box);
+                    if (index == dragged)
+                    {
+                        box.setX (dragX);
+                        plate.setBounds (box);
+                    }
+                    m.box = box;
                     box.reduce (4, 4);
-                    m.power->setBounds (box.removeFromTop (24));
+                    auto head = box.removeFromTop (24);
+                    if (m.grip != nullptr)
+                        m.grip->setBounds (head.removeFromRight (22));
+                    m.power->setBounds (head);
                     auto grid = box;
                     const int columns = m.width, rowHeight = grid.getHeight() / 2, colWidth = grid.getWidth() / columns;
                     int cell = 0;
@@ -1123,7 +1246,10 @@ namespace cortexia::ui
             }
 
             std::vector<Module> modules;
-            std::vector<juce::Rectangle<int>> boxes;
+            juce::OwnedArray<Grip> grips;
+            Plate plate;
+            FxOrder shown;
+            int dragged = -1, dragStart = 0, dragX = 0;
             juce::OwnedArray<ParamToggle> powers;
             juce::OwnedArray<ParamChoice> choices;
         };

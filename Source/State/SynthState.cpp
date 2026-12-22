@@ -184,6 +184,7 @@ namespace cortexia
             setArpLevel (i, 1.0f);
             setArpTranspose (i, 0);
         }
+        fxOrder.store ({});
         matrix.clear();
         for (int m = 0; m < kNumMacros; ++m)
             setMacroName (m, {});
@@ -205,6 +206,7 @@ namespace cortexia
         }
         for (size_t i = 0; i < s.curve.size(); ++i)
             s.curve[i] = spectralCurve[i].load (std::memory_order_relaxed);
+        s.fxOrder = fxOrder.load();
         for (size_t i = 0; i < s.arpLevels.size(); ++i)
         {
             s.arpLevels[i] = arpLevels[i].load (std::memory_order_relaxed);
@@ -231,6 +233,8 @@ namespace cortexia
         for (size_t i = 0; i < to.curve.size(); ++i)
             if (! juce::exactlyEqual (from.curve[i], to.curve[i]))
                 setCurvePoint (static_cast<int> (i), to.curve[i]);
+        if (! (from.fxOrder == to.fxOrder))
+            fxOrder.store (to.fxOrder);
         for (size_t i = 0; i < to.arpLevels.size(); ++i)
         {
             if (! juce::exactlyEqual (from.arpLevels[i], to.arpLevels[i]))
@@ -262,6 +266,7 @@ namespace cortexia
         if (a.partials != b.partials)                 parts.add ("Partials");
         if (a.morph != b.morph)                       parts.add ("Morph target");
         if (a.curve != b.curve)                       parts.add ("Filter curve");
+        if (! (a.fxOrder == b.fxOrder))               parts.add ("Effect order");
         if (a.arpLevels != b.arpLevels || a.arpTransposes != b.arpTransposes) parts.add ("Arpeggiator steps");
         if (! (a.mods == b.mods))                     parts.add ("Modulation");
         for (size_t i = 0; i < a.msegs.size(); ++i)
@@ -318,6 +323,11 @@ namespace cortexia
         auto* arp = xml->createNewChildElement ("ArpSteps");
         arp->setAttribute ("transpose", encodeFloats (arpTransposes));
         arp->addTextElement (encodeFloats (arpLevels));
+
+        juce::StringArray effects;
+        for (int i = 0; i < kNumFx; ++i)
+            effects.add (kFxNames[static_cast<size_t> (fxOrder.load()[i])].data());
+        xml->createNewChildElement ("Effects")->setAttribute ("order", effects.joinIntoString (" "));
 
         auto* mods = xml->createNewChildElement ("ModMatrix");
         for (int i = 0; i < kMaxModSlots; ++i)
@@ -398,6 +408,16 @@ namespace cortexia
             if (decodeFloats (e->getStringAttribute ("transpose"), values))
                 for (int i = 0; i < kArpSteps && i < static_cast<int> (values.size()); ++i)
                     setArpTranspose (i, static_cast<int> (std::clamp (values[static_cast<size_t> (i)], -12.0f, 12.0f)));
+        }
+
+        if (auto* e = xml->getChildByName ("Effects"))
+        {
+            std::vector<Fx> list;
+            for (const auto& name : juce::StringArray::fromTokens (e->getStringAttribute ("order"), " ", {}))
+                for (int i = 0; i < kNumFx; ++i)
+                    if (name == kFxNames[static_cast<size_t> (i)].data())
+                        list.push_back (static_cast<Fx> (i));
+            fxOrder.store (FxOrder::fromList (list));
         }
 
         if (auto* mods = xml->getChildByName ("ModMatrix"))

@@ -39,6 +39,9 @@ struct StateTests final : juce::UnitTest
             a.state.setPartial (100, 0.77f);
             a.state.setMorphPartial (200, 0.44f);
             a.state.setArpLevel (2, 0.0f);
+            FxOrder order;
+            order.move (Fx::Delay, 0);
+            a.state.fxOrder.store (order);
             a.state.setArpTranspose (15, -11);
             a.state.setCurvePoint (40, 1.5f);
             a.state.setMseg (2, { { { 0.0f, 0.25f, 0.5f }, { 0.3f, 1.0f, -0.5f }, { 1.0f, 0.1f, 0.0f } } });
@@ -59,6 +62,7 @@ struct StateTests final : juce::UnitTest
             expectEquals (b.state.partialAmps[100].load(), 0.77f);
             expectEquals (b.state.morphAmps[200].load(), 0.44f);
             expectEquals (b.state.arpLevels[2].load(), 0.0f);
+            expect (b.state.fxOrder.load() == order);
             expectEquals (b.state.arpTransposes[15].load(), -11);
             expectEquals (b.state.spectralCurve[40].load(), 1.5f);
             expect (b.state.getMseg (2).nodes == a.state.getMseg (2).nodes);

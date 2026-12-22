@@ -134,6 +134,73 @@ struct FxTests final : juce::UnitTest
                 }
         }
 
+        beginTest ("Effect order: moves, repairs incomplete lists");
+        {
+            const auto text = [] (FxOrder o) { juce::String t; for (int i = 0; i < kNumFx; ++i) t << (int) o[i]; return t; };
+            FxOrder o;
+            expectEquals (text (o), juce::String ("01234"));
+            o.move (Fx::Reverb, 1);
+            expectEquals (text (o), juce::String ("04123"));
+            o.move (Fx::Distortion, 99);
+            expectEquals (text (o), juce::String ("41230"));
+            expectEquals (text (FxOrder::fromList (std::vector<Fx> {})), juce::String ("01234"));
+            expectEquals (text (FxOrder::fromList (std::vector<Fx> { Fx::Reverb, Fx::Distortion, Fx::Reverb, Fx::Count })), juce::String ("40123"));
+        }
+
+        beginTest ("The order decides what each effect hears");
+        {
+            // A distorted reverb is far more compressed than a reverbed distortion, and rings at another level.
+            const auto level = [] (bool reverbFirst)
+            {
+                CortexiaAudioProcessor p;
+                makeNeutral (p);
+                setParam (p, params::engA_partials, 16.0f);
+                setParam (p, params::dist_enable, 1.0f);
+                setParam (p, params::dist_drive, 36.0f);
+                setParam (p, params::reverb_enable, 1.0f);
+                setParam (p, params::reverb_mix, 0.5f);
+                setParam (p, params::env1_r, 5.0f);
+                FxOrder o;
+                if (reverbFirst) o.move (Fx::Reverb, 0);
+                p.state.fxOrder.store (o);
+                const auto out = render (p, 48000, { on (0, 50), off (12000, 50) });
+                return juce::Decibels::gainToDecibels (out.getRMSLevel (0, 24000, 12000));     // the tail
+            };
+            const float normal = level (false), swapped = level (true);
+            logMessage ("  tail: distortion first " + juce::String (normal, 1) + " dB, reverb first " + juce::String (swapped, 1) + " dB");
+            expect (swapped > normal + 6.0f);
+        }
+
+        beginTest ("Reordering while playing does not click");
+        {
+            CortexiaAudioProcessor p;
+            makeNeutral (p);
+            setParam (p, params::engA_partials, 16.0f);
+            for (int k = 1; k < kMaxPartials; ++k) p.state.setPartial (k, 0.0f);
+            for (int id : { params::dist_enable, params::chorus_enable, params::delay_enable, params::reverb_enable })
+                setParam (p, id, 1.0f);
+            setParam (p, params::dist_drive, 0.0f);
+            setParam (p, params::delay_time, 60.0f);
+            const auto run = [&] (bool swaps)
+            {
+                p.state.fxOrder.store ({});
+                const auto out = render (p, 96000, { on (0, 57) }, 48000.0, 480, [&] (int pos)
+                {
+                    if (swaps && pos >= 48000 && pos % 4800 == 0)
+                    {
+                        auto o = p.state.fxOrder.load();
+                        o.move (static_cast<Fx> (pos / 4800 % kNumFx), pos / 4800 * 2 % kNumFx);
+                        p.state.fxOrder.store (o);
+                    }
+                });
+                expect (allFinite (out));
+                return maxStep (out.getReadPointer (0, 24000), 72000);
+            };
+            const float steady = run (false), moving = run (true);
+            logMessage ("  largest step: " + juce::String (steady, 5) + " steady, " + juce::String (moving, 5) + " while reordering");
+            expect (moving < steady * 1.5f);
+        }
+
         beginTest ("Toggling an effect does not click");
         {
             CortexiaAudioProcessor p;
