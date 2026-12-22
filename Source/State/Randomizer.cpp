@@ -14,7 +14,7 @@ namespace cortexia
         if (p >= flt1_enable && p <= flt2_mix)                return Filters;
         if (p >= env1_a && p <= env3_curve)                   return Envelopes;
         if (p >= lfo1_rate && p <= lfo4_mode)                 return Lfos;
-        if (p >= dist_enable && p <= reverb_mix)              return Effects;
+        if (p >= dist_enable && p <= eq_high_gain)            return Effects;
         return -1;
     }
 

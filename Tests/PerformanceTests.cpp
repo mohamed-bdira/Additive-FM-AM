@@ -30,7 +30,7 @@ extern "C"
 
 static void everythingOn (CortexiaAudioProcessor& p)
 {
-    for (int id : { params::flt2_enable, params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable })
+    for (int id : { params::flt2_enable, params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::eq_enable })
         setParam (p, id, 1.0f);
     setParam (p, params::polyphony, 16.0f);
     setParam (p, params::engA_partials, 512.0f);
@@ -207,7 +207,7 @@ struct Benchmark final : juce::UnitTest
         measure ("Master FX rack, 1 voice", 1, [off] (auto& p)
         {
             off (p);
-            for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::limiter_enable })
+            for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::eq_enable, params::limiter_enable })
                 setParam (p, id, 1.0f);
         });
         const auto full = [] (CortexiaAudioProcessor& p) { everythingOn (p); setParam (p, params::engB_enable, 1.0f); setParam (p, params::flt1_enable, 1.0f); };
@@ -231,7 +231,7 @@ struct Benchmark final : juce::UnitTest
         measurePeaks ("Master FX rack, 1 voice", 1, [off] (auto& p)
         {
             off (p);
-            for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::limiter_enable })
+            for (int id : { params::dist_enable, params::ott_enable, params::chorus_enable, params::delay_enable, params::reverb_enable, params::eq_enable, params::limiter_enable })
                 setParam (p, id, 1.0f);
         });
         measurePeaks ("Everything, 16 voices", 16, full);

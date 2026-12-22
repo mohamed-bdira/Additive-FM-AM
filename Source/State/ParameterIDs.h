@@ -146,6 +146,17 @@ namespace cortexia::params
         CTX_LOG    (reverb_decay, "Reverb Decay", 0.2f, 20.0f, 2.5f, "s") \
         CTX_FLOAT  (reverb_damp, "Reverb Damping", 0.0f, 1.0f, 0.4f, "") \
         CTX_FLOAT  (reverb_mix, "Reverb Mix", 0.0f, 1.0f, 0.25f, "") \
+        CTX_BOOL   (eq_enable, "EQ On", 0) \
+        CTX_LOG    (eq_low_freq, "EQ Low Frequency", 20.0f, 20000.0f, 100.0f, "Hz") \
+        CTX_FLOAT  (eq_low_gain, "EQ Low Gain", -18.0f, 18.0f, 0.0f, "dB") \
+        CTX_LOG    (eq_mid1_freq, "EQ Low Mid Frequency", 20.0f, 20000.0f, 400.0f, "Hz") \
+        CTX_FLOAT  (eq_mid1_gain, "EQ Low Mid Gain", -18.0f, 18.0f, 0.0f, "dB") \
+        CTX_LOG    (eq_mid1_q, "EQ Low Mid Q", 0.3f, 12.0f, 1.0f, "Q") \
+        CTX_LOG    (eq_mid2_freq, "EQ High Mid Frequency", 20.0f, 20000.0f, 2500.0f, "Hz") \
+        CTX_FLOAT  (eq_mid2_gain, "EQ High Mid Gain", -18.0f, 18.0f, 0.0f, "dB") \
+        CTX_LOG    (eq_mid2_q, "EQ High Mid Q", 0.3f, 12.0f, 1.0f, "Q") \
+        CTX_LOG    (eq_high_freq, "EQ High Frequency", 20.0f, 20000.0f, 8000.0f, "Hz") \
+        CTX_FLOAT  (eq_high_gain, "EQ High Gain", -18.0f, 18.0f, 0.0f, "dB") \
         CTX_BOOL   (limiter_enable, "Limiter On", 1) \
         CTX_FLOAT  (limiter_ceiling, "Limiter Ceiling", -12.0f, 0.0f, -0.3f, "dB") \
         CTX_LOG    (limiter_release, "Limiter Release", 5.0f, 1000.0f, 80.0f, "ms")

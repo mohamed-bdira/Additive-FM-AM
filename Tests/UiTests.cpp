@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "UI/EqEditor.h"
 #include "TestHelpers.h"
 
 using namespace testing;
@@ -128,21 +129,67 @@ struct UiTests final : juce::UnitTest
             };
             const auto order = [&p] { juce::String t; for (int i = 0; i < kNumFx; ++i) t << (int) p.state.fxOrder.load()[i]; return t; };
             grip.mouseDrag (event (40.0f));
-            expectEquals (order(), juce::String ("01234"));
-            grip.mouseDrag (event (330.0f));
-            expectEquals (order(), juce::String ("12034"));
+            expectEquals (order(), juce::String ("012345"));
+            grip.mouseDrag (event (290.0f));
+            expectEquals (order(), juce::String ("120345"));
             snapshot (*editor, "reorder");
             grip.mouseDrag (event (2000.0f));
-            expectEquals (order(), juce::String ("12340"));      // never past the limiter
+            expectEquals (order(), juce::String ("123450"));      // never past the limiter
             grip.mouseUp (event (2000.0f));
             p.history.update();
             expect (grip.keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
-            expectEquals (order(), juce::String ("12304"));
+            expectEquals (order(), juce::String ("123405"));
             p.history.update();
             p.history.undo();
-            expectEquals (order(), juce::String ("12340"));
+            expectEquals (order(), juce::String ("123450"));
             p.history.undo();
-            expectEquals (order(), juce::String ("01234"));
+            expectEquals (order(), juce::String ("012345"));
+        }
+
+        beginTest ("EQ points follow the mouse and the keys");
+        {
+            CortexiaAudioProcessor p;
+            std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
+            editor->getDeck().showPage (3);
+            std::vector<ui::EqEditor::Point*> points;
+            collect (*editor, points);
+            expectEquals ((int) points.size(), 4);
+            const auto get = [&p] (int id) { return p.apvts.getRawParameterValue (params::def (id).id)->load(); };
+            setParam (p, params::eq_enable, 1.0f);
+
+            auto& mid = *points[1];
+            const auto event = [&mid] (juce::Point<float> moved)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                const juce::Point<float> down (9.0f, 9.0f);
+                return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), down + moved, juce::ModifierKeys::leftButtonModifier,
+                                         juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &mid, &mid, now, down, now, 1, true);
+            };
+            const auto before = mid.getPosition();
+            mid.mouseDown (event ({}));
+            mid.mouseDrag (event ({ 20.0f, -30.0f }));
+            const auto after = mid.getPosition();
+            mid.mouseUp (event ({}));
+            expectWithinAbsoluteError (after.x - before.x, 20, 1);          // the point stays under the mouse
+            expectWithinAbsoluteError (after.y - before.y, -30, 1);
+            expectGreaterThan (get (params::eq_mid1_freq), 800.0f);
+            expectGreaterThan (get (params::eq_mid1_gain), 4.0f);
+
+            juce::MouseWheelDetails wheel { 0.0f, 0.5f, false, false, false };
+            mid.mouseWheelMove (event ({}), wheel);
+            expectGreaterThan (get (params::eq_mid1_q), 1.2f);
+            points[3]->keyPressed (juce::KeyPress (juce::KeyPress::downKey));
+            expectWithinAbsoluteError (get (params::eq_high_gain), -0.5f, 0.001f);
+            setParam (p, params::eq_low_gain, -9.0f);
+            setParam (p, params::eq_high_gain, 6.0f);
+            ui::connectSource (p, ModSource::Lfo1, params::eq_mid2_gain, nullptr);
+            points[2]->keyPressed (juce::KeyPress (juce::KeyPress::rightKey));      // also refreshes the drawing
+            mid.mouseEnter (event ({}));
+            snapshot (*editor, "eq");
+            mid.mouseDoubleClick (event ({}));
+            expectWithinAbsoluteError (get (params::eq_mid1_gain), 0.0f, 0.001f);
+            expectWithinAbsoluteError (get (params::eq_mid1_freq), 400.0f, 1.0f);
+            expectWithinAbsoluteError (get (params::eq_mid1_q), 1.0f, 0.001f);
         }
 
         beginTest ("Dropping a source on a knob connects it once");

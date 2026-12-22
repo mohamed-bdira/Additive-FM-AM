@@ -7,11 +7,12 @@
 #include "FxOrder.h"
 #include "MasterLimiter.h"
 #include "MultibandOtt.h"
+#include "ParametricEq.h"
 #include "SpectralDelay.h"
 
 namespace cortexia
 {
-    // Distortion, OTT, chorus, spectral delay and reverb in any order -> master gain -> limiter.
+    // Distortion, OTT, chorus, spectral delay, reverb and EQ in any order -> master gain -> limiter.
     // Switching an effect fades it over 10 ms; an effect that is fully off costs nothing.
     class MasterFxChain
     {
@@ -20,13 +21,13 @@ namespace cortexia
         {
             sampleRate = static_cast<float> (sr);
             distortion.prepare (sr); ott.prepare (sr); chorus.prepare (sr);
-            delay.prepare (sr); reverb.prepare (sr); limiter.prepare (sr);
+            delay.prepare (sr); reverb.prepare (sr); eq.prepare (sr); limiter.prepare (sr);
             reset();
         }
 
         void reset() noexcept
         {
-            distortion.reset(); ott.reset(); chorus.reset(); delay.reset(); reverb.reset(); limiter.reset();
+            distortion.reset(); ott.reset(); chorus.reset(); delay.reset(); reverb.reset(); eq.reset(); limiter.reset();
             blend.fill (0.0f);
             dcL = dcR = 0.0f;
             primed = false;
@@ -100,6 +101,13 @@ namespace cortexia
                         run (Fx::Reverb, p (reverb_enable) >= 0.5f, reverb, left, right, n,
                              AlgorithmicReverb::Settings { p (reverb_size), p (reverb_decay), p (reverb_damp), p (reverb_mix) });
                         break;
+                    case Fx::Eq:
+                        run (Fx::Eq, p (eq_enable) >= 0.5f, eq, left, right, n,
+                             ParametricEq::Settings { { { p (eq_low_freq), p (eq_low_gain), ParametricEq::kShelfQ },
+                                                        { p (eq_mid1_freq), p (eq_mid1_gain), p (eq_mid1_q) },
+                                                        { p (eq_mid2_freq), p (eq_mid2_gain), p (eq_mid2_q) },
+                                                        { p (eq_high_freq), p (eq_high_gain), ParametricEq::kShelfQ } } });
+                        break;
                     case Fx::Count: break;
                 }
                 dip();
@@ -167,6 +175,7 @@ namespace cortexia
         DimensionChorus chorus;
         SpectralDelay delay;
         AlgorithmicReverb reverb;
+        ParametricEq eq;
         MasterLimiter limiter;
     };
 }

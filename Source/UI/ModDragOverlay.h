@@ -9,6 +9,9 @@ namespace cortexia::ui
     juce::var makeModPayload (ModSource);
     ModSource parseModPayload (const juce::var&);
 
+    // Adds a connection at a sensible first depth, unless there is one already. Says so if the matrix is full.
+    void connectSource (CortexiaAudioProcessor&, ModSource, int paramIndex, juce::Component*);
+
     // A small coloured tag you drag onto a knob to connect that source to it.
     class ModSourcePill final : public juce::Component, public juce::SettableTooltipClient
     {
