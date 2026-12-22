@@ -20,12 +20,15 @@ namespace cortexia
             ctx.params[static_cast<size_t> (i)] = raw[i];
         }
         voices.prepare (sampleRate);
+        fx.prepare (sampleRate);
         reset();
     }
 
     void SynthEngine::reset() noexcept
     {
         voices.reset();
+        fx.reset();
+        masterSources.fill (0.0f);
         ctx.channels.fill ({});
     }
 
@@ -47,19 +50,27 @@ namespace cortexia
 
     void SynthEngine::renderChunk (float* left, float* right, int numSamples) noexcept
     {
-        const float g0 = math::dbToGain (ctx.param (params::master_gain));
         advanceSmoothing (numSamples);
-        const float g1 = math::dbToGain (ctx.param (params::master_gain));
+        for (int l = 0; l < kNumMsegs; ++l)
+        {
+            auto& phase = ctx.freeLfoPhase[static_cast<size_t> (l)];
+            phase += ctx.lfoRateHz (ctx.params, l) * static_cast<float> (numSamples / ctx.sampleRate);
+            phase -= std::floor (phase);
+        }
 
         if (ctx.param (params::flt2_enable) >= 0.5f)
             voices.updateResonatorTuning (ctx);
         voices.render (left, right, numSamples, ctx);
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const float g = math::lerp (g0, g1, static_cast<float> (i + 1) / static_cast<float> (numSamples));
-            left[i] *= g;
-            right[i] *= g;
-        }
+
+        // The master bus is shared, so its modulation follows the most recent note. Macros are
+        // global and work without one.
+        if (const auto* lead = voices.getLeadVoice(); lead != nullptr && lead->isActive())
+            masterSources = lead->getSources();
+        for (int m = 0; m < kNumMacros; ++m)
+            masterSources[static_cast<size_t> (ModSource::Macro1) + static_cast<size_t> (m)] = ctx.param (params::macro_1 + m);
+        masterParams = ctx.params;
+        ctx.mods.apply (masterSources, masterParams);
+        fx.process (left, right, numSamples, masterParams, ctx.bpm);
     }
 
     void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, double bpm) noexcept

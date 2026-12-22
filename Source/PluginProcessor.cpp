@@ -44,6 +44,17 @@ void CortexiaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     engine.process (buffer, midi, juce::jlimit (20.0, 999.0, bpm));
 }
 
+double CortexiaAudioProcessor::getTailLengthSeconds() const
+{
+    using namespace cortexia::params;
+    double tail = rawParams[env1_r] * 0.001;
+    if (rawParams[delay_enable] >= 0.5f)
+        tail += rawParams[delay_time] * 0.001 * std::log (0.001) / std::log (std::max (0.01, (double) rawParams[delay_feedback]));
+    if (rawParams[reverb_enable] >= 0.5f)
+        tail += rawParams[reverb_decay];
+    return tail;
+}
+
 juce::AudioProcessorEditor* CortexiaAudioProcessor::createEditor() { return new CortexiaAudioProcessorEditor (*this); }
 
 void CortexiaAudioProcessor::getStateInformation (juce::MemoryBlock& dest)
