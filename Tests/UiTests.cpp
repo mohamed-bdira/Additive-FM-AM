@@ -119,7 +119,7 @@ struct UiTests final : juce::UnitTest
             p.captureEngineB();
             // sin (x + I sin x): harmonic n has amplitude |J(n-1) (I) -/+ J(n+1) (I)|
             const double I = 0.4 * juce::MathConstants<double>::pi;
-            const double h1 = std::cyl_bessel_j (0.0, I) - std::cyl_bessel_j (2.0, I), h2 = std::cyl_bessel_j (1.0, I) + std::cyl_bessel_j (3.0, I);
+            const double h1 = besselJ (0, I) - besselJ (2, I), h2 = besselJ (1, I) + besselJ (3, I);
             expectWithinAbsoluteError ((double) p.state.partialAmps[1].load() / p.state.partialAmps[0].load(), h2 / h1, 0.01);
         }
     }

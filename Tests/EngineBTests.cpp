@@ -91,7 +91,7 @@ struct EngineBTests final : juce::UnitTest
                 const double carrier = std::abs (toneAt (x, 32000, 880.0, 48000.0));
                 const double side = std::abs (toneAt (x, 32000, 1100.0, 48000.0));
                 const double index = 0.4 * juce::MathConstants<double>::pi;
-                const double j0 = std::cyl_bessel_j (0.0, index), j1 = std::cyl_bessel_j (1.0, index);
+                const double j0 = besselJ (0, index), j1 = besselJ (1, index);
                 expectWithinAbsoluteError (side / carrier, j1 / j0, 0.02);
             }
         }
