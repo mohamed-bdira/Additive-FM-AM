@@ -9,7 +9,7 @@ using namespace testing;
 static thread_local bool allocationTrap = false;
 static thread_local int allocationsSeen = 0;
 
-#if defined (__GLIBC__) && ! defined (__SANITIZE_ADDRESS__)
+#if defined (__GLIBC__) && ! defined (__SANITIZE_ADDRESS__) && ! defined (__SANITIZE_THREAD__)
  #define CORTEXIA_TRAP_ALLOCATIONS 1
 extern "C"
 {
