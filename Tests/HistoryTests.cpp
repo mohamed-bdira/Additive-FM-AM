@@ -81,6 +81,7 @@ struct HistoryTests final : juce::UnitTest
             const auto original = p.presets.createStateXml()->toString();
             const std::vector<std::function<void()>> edits {
                 [&] { p.state.setPartial (5, 0.9f); },
+                [&] { p.state.setMorphPartial (7, 0.6f); },
                 [&] { p.state.setCurvePoint (20, 0.1f); },
                 [&] { p.state.setMseg (1, MsegShape::pluck()); },
                 [&] { p.state.matrix.setSlot (3, { ModSource::Lfo1, true, params::flt1_cutoff, 0.4f }); },

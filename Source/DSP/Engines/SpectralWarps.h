@@ -15,6 +15,7 @@ namespace cortexia
         struct Settings
         {
             float partials = 256.0f;   // fractional, so modulating it fades the top partial
+            float morph = 0.0f;        // 0 = partialAmps, 1 = morphAmps
             float oddEven = 0.0f, prism = 0.0f, blur = 0.0f;
             float f0 = 440.0f;
         };
@@ -49,7 +50,10 @@ namespace cortexia
             {
                 const float active = std::clamp (s.partials - static_cast<float> (i), 0.0f, 1.0f);
                 const float parity = i == 0 ? 1.0f : (i & 1) != 0 ? evenGain : oddGain;
-                m[i] = state.partialAmps[static_cast<size_t> (i)].load (std::memory_order_relaxed) * parity * active;
+                float a = state.partialAmps[static_cast<size_t> (i)].load (std::memory_order_relaxed);
+                if (s.morph > 0.0f)
+                    a = math::lerp (a, state.morphAmps[static_cast<size_t> (i)].load (std::memory_order_relaxed), s.morph);
+                m[i] = a * parity * active;
             }
 
             // 0..1 fades in up to four smoothing passes one after another.

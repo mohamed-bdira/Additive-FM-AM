@@ -65,6 +65,7 @@ namespace cortexia::params
         CTX_FLOAT  (engA_odd_even, "Odd/Even Balance", -1.0f, 1.0f, 0.0f, "") \
         CTX_FLOAT  (engA_prism, "Spectral Prism", -1.0f, 1.0f, 0.0f, "") \
         CTX_SKEW   (engA_blur, "Harmonic Blur", 0.0f, 1.0f, 0.0f, 0.5f, "") \
+        CTX_FLOAT  (engA_morph, "Spectral Morph", 0.0f, 1.0f, 0.0f, "") \
         CTX_INT    (engA_unison_v, "Spectral Unison", 1, 8, 1) \
         CTX_SKEW   (engA_unison_det, "Spectral Detune", 0.0f, 1.0f, 0.2f, 0.5f, "") \
         CTX_FLOAT  (engA_unison_wid, "Spectral Width", 0.0f, 1.0f, 0.8f, "") \

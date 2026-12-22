@@ -52,7 +52,11 @@ struct AnalysisTests final : juce::UnitTest
                 a.state.setPartial (k, k == 0 ? 1.0f : k < 60 ? (0.1f + 0.9f * random.nextFloat()) / std::sqrt ((float) (k + 1)) : 0.0f);
             const auto file = write (render (a, 48000, { on (0, 45) }), 48000.0);
             juce::String message;
-            expect (b.importSpectrum (file, message).wasOk());
+            expect (b.importSpectrum (file, false, message).wasOk());
+            expect (b.importSpectrum (file, true, message).wasOk());
+            for (size_t k = 0; k < 60; ++k)
+                expectEquals (b.state.morphAmps[k].load(), b.state.partialAmps[k].load());
+            b.history.undo();
             file.deleteFile();
             logMessage ("  " + message);
             expect (message.contains ("A2"));
@@ -76,7 +80,7 @@ struct AnalysisTests final : juce::UnitTest
             click.setSample (0, 5, 1.0f);
             juce::String message;
             auto file = write (noise, 48000.0);
-            expect (p.importSpectrum (file, message).wasOk());
+            expect (p.importSpectrum (file, false, message).wasOk());
             expect (message.contains ("No clear pitch"), message);
             for (auto& a : p.state.partialAmps)
                 expect (math::isFinite (a.load()));
@@ -85,12 +89,12 @@ struct AnalysisTests final : juce::UnitTest
             for (auto* b : { &silence, &click })
             {
                 file = write (*b, 48000.0);
-                expect (p.importSpectrum (file, message).failed());
+                expect (p.importSpectrum (file, false, message).failed());
                 file.deleteFile();
             }
             file = juce::File::createTempFile (".wav");
             file.replaceWithText ("not audio");
-            expect (p.importSpectrum (file, message).failed());
+            expect (p.importSpectrum (file, false, message).failed());
             file.deleteFile();
             expectEquals (p.presets.createStateXml()->toString(), before);
         }

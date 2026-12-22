@@ -18,6 +18,8 @@ namespace cortexia
 
         // Partial amplitudes, index 0 = fundamental, 0..1
         std::array<std::atomic<float>, kMaxPartials> partialAmps;
+        // A second set of the same kind. engA_morph blends from partialAmps to these.
+        std::array<std::atomic<float>, kMaxPartials> morphAmps;
         // Gain over 20 Hz..20 kHz (log), 0..2, 1 = unchanged
         std::array<std::atomic<float>, kSpectralCurveSize> spectralCurve;
         ModulationMatrix matrix;
@@ -45,13 +47,14 @@ namespace cortexia
         void setMacroName (int index, const juce::String& name);
 
         void setPartial (int index, float amp) noexcept;
+        void setMorphPartial (int index, float amp) noexcept;
         void setCurvePoint (int index, float gain) noexcept;
         void resetToDefaults();
 
         // Cheap copies for undo and A/B compare: the wavetable is shared, not duplicated.
         struct Snapshot
         {
-            std::array<float, kMaxPartials> partials;
+            std::array<float, kMaxPartials> partials, morph;
             std::array<float, kSpectralCurveSize> curve;
             std::array<ModSlot, kMaxModSlots> mods;
             std::array<MsegShape, kNumMsegs> msegs;

@@ -28,6 +28,7 @@ namespace cortexia::factory
         std::vector<Mod> mods;
         std::vector<Macro> macros;
         MsegShape (*lfo1) () = nullptr;
+        float (*morph) (int k) = nullptr;       // what Engine A morphs to; nullptr = square
     };
 
     const std::vector<Preset>& getPresets();

@@ -4,17 +4,18 @@
 
 namespace cortexia::ui
 {
-    // Draws Engine A's 512 partial amplitudes, or its spectral filter curve. Drag to draw,
+    // Draws Engine A's 512 partial amplitudes, the shape they morph to, or the spectral filter curve. Drag to draw,
     // right-drag to restore (1/k for partials, flat for the curve).
     class PartialEditor final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
     {
     public:
-        enum class View { Harmonics, FilterCurve };
+        enum class View { Harmonics, MorphTarget, FilterCurve };
 
         explicit PartialEditor (CortexiaAudioProcessor&);
         ~PartialEditor() override { stopTimer(); }
 
         void setView (View);
+        void setShape (const std::function<float (int k)>&);    // fills whichever shape is shown, k from 1
         View getView() const noexcept { return view; }
 
         // Audio files: dropped here, or picked in a file chooser
@@ -37,6 +38,8 @@ namespace cortexia::ui
 
     private:
         void timerCallback() override;
+        const std::array<std::atomic<float>, kMaxPartials>& shape (bool morph) const noexcept { return morph ? processor.state.morphAmps : processor.state.partialAmps; }
+        void setAmp (int index, float) noexcept;
         void drawTo (juce::Point<float> from, juce::Point<float> to, bool restore);
         void paintHarmonics (juce::Graphics&);
         void paintCurve (juce::Graphics&);

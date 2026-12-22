@@ -219,6 +219,7 @@ namespace cortexia
 
         SpectralWarps::Settings w;
         w.partials = compensated ? p (params::engA_partials) : static_cast<float> (kSimdPartials);
+        w.morph = p (params::engA_morph);
         w.oddEven = p (params::engA_odd_even);
         w.prism = p (params::engA_prism);
         w.blur = p (params::engA_blur);
