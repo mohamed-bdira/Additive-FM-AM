@@ -1,16 +1,53 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_opengl/juce_opengl.h>
 #include "PluginProcessor.h"
+#include "UI/Panels.h"
 
-class CortexiaAudioProcessorEditor final : public juce::AudioProcessorEditor
+class CortexiaAudioProcessorEditor final : public juce::AudioProcessorEditor,
+                                           public juce::DragAndDropContainer,
+                                           private juce::Timer
 {
 public:
+    static constexpr int kWidth = 1280, kHeight = 800;
+
     explicit CortexiaAudioProcessorEditor (CortexiaAudioProcessor&);
+    ~CortexiaAudioProcessorEditor() override;
+
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
+    void focusLost (FocusChangeType) override;
+
+    void dragOperationStarted (const juce::DragAndDropTarget::SourceDetails&) override;
+    void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) override;
+
+    cortexia::ui::DeckPanel& getDeck() noexcept { return deck; }
+    cortexia::ui::NeuralVisualizer& getVisualizer() noexcept { return hub.visualizer; }
 
 private:
-    juce::GenericAudioProcessorEditor parameterList;
+    void timerCallback() override;
+    void releaseTypedNotes();
+
+    CortexiaAudioProcessor& processor;
+    cortexia::ui::CortexiaLookAndFeel lookAndFeel;
+    juce::OpenGLContext openGl;
+
+    juce::Component content;    // laid out at 1280 x 800, scaled to fit the window
+    cortexia::ui::HeaderPanel header;
+    cortexia::ui::EngineAPanel engineA;
+    cortexia::ui::HubPanel hub;
+    cortexia::ui::EngineBPanel engineB;
+    cortexia::ui::FilterPanel filters;
+    cortexia::ui::MacroPanel macros;
+    cortexia::ui::DeckPanel deck;
+    cortexia::ui::ModDragOverlay overlay { content };
+    juce::TooltipWindow tooltips { this, 600 };
+
+    // Computer keyboard playing: note number per held key, -1 when up
+    std::array<int, 17> typedNotes;
+    int typingOctave = 4;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CortexiaAudioProcessorEditor)
 };

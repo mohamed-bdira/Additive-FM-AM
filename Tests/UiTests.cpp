@@ -1,0 +1,128 @@
+#include "PluginEditor.h"
+#include "TestHelpers.h"
+
+using namespace testing;
+
+struct UiTests final : juce::UnitTest
+{
+    UiTests() : UnitTest ("Editor", "ui") {}
+
+    static void snapshot (juce::Component& c, const juce::String& name)
+    {
+        // Set CORTEXIA_SHOTS to a folder to keep the images.
+        const auto folder = juce::SystemStats::getEnvironmentVariable ("CORTEXIA_SHOTS", {});
+        const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, folder.isEmpty() ? 1.0f : 1.5f);
+        if (folder.isEmpty())
+            return;
+        juce::FileOutputStream out (juce::File (folder).getChildFile (name + ".png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+
+    template <typename T>
+    static void collect (juce::Component& root, std::vector<T*>& out)
+    {
+        for (auto* c : root.getChildren())
+        {
+            if (auto* t = dynamic_cast<T*> (c)) out.push_back (t);
+            collect (*c, out);
+        }
+    }
+
+    void runTest() override
+    {
+        beginTest ("Editor opens, paints every page and closes while audio runs");
+        {
+            CortexiaAudioProcessor p;
+            setParam (p, params::engA_unison_v, 3.0f);
+            setParam (p, params::engB_wt_pos, 0.45f);
+            setParam (p, params::engB_warp_amt, 0.2f);
+            setParam (p, params::flt1_cutoff, 2600.0f);
+            setParam (p, params::flt1_res, 0.6f);
+            p.state.matrix.setSlot (0, { ModSource::Env2, false, params::flt1_cutoff, 0.35f });
+            p.state.matrix.setSlot (1, { ModSource::Lfo1, true, params::engB_wt_pos, 0.2f });
+            p.state.matrix.setSlot (2, { ModSource::Macro1, false, params::engB_warp_amt, 0.5f });
+
+            std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
+            expect (editor != nullptr);
+            render (p, 48000, { on (0, 40), on (0, 47), on (0, 52) }, 48000.0, 800, [&] (int) { editor->getVisualizer().update(); });
+            const char* names[] { "envelopes", "lfos", "matrix", "effects" };
+            for (int page = 0; page < 4; ++page)
+            {
+                editor->getDeck().showPage (page);
+                snapshot (*editor, names[page]);
+            }
+            editor->setSize (960, 600);
+            snapshot (*editor, "small");
+        }
+
+        beginTest ("Controls stay inside their parents");
+        {
+            CortexiaAudioProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+            std::vector<ui::ModKnob*> knobs;
+            collect (*editor, knobs);
+            expectGreaterThan ((int) knobs.size(), 60);
+            for (auto* k : knobs)
+            {
+                expect (k->getParentComponent()->getLocalBounds().contains (k->getBounds()), k->getParentComponent()->getName() + k->getBounds().toString());
+                expect (k->getWidth() >= 36 && k->getHeight() >= 40, k->getBounds().toString());
+            }
+        }
+
+        beginTest ("Dropping a source on a knob connects it once");
+        {
+            CortexiaAudioProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+            std::vector<ui::ModKnob*> knobs;
+            collect (*editor, knobs);
+            int accepted = 0;
+            for (auto* k : knobs)
+            {
+                const juce::DragAndDropTarget::SourceDetails d (ui::makeModPayload (ModSource::Lfo2), editor.get(), {});
+                if (! k->isInterestedInDragSource (d)) continue;
+                if (++accepted > 3) break;
+                k->itemDropped (d);
+                k->itemDropped (d);
+            }
+            int active = 0;
+            for (int i = 0; i < kMaxModSlots; ++i)
+                if (const auto s = p.state.matrix.getSlot (i); s.isActive())
+                {
+                    ++active;
+                    expect (s.source == ModSource::Lfo2 && s.bipolar);
+                }
+            expectEquals (active, 3);
+        }
+
+        beginTest ("Partial editor maps every partial to its own place");
+        {
+            for (int k = 1; k <= kMaxPartials; ++k)
+                expectEquals ((int) ui::PartialEditor::xToPartial (ui::PartialEditor::partialToX ((float) k + 0.5f)), k);
+        }
+
+        beginTest ("Capture B to A copies the wavetable's harmonics, including phase modulation");
+        {
+            CortexiaAudioProcessor p;
+            setParam (p, params::engB_warp_mode, 0.0f);
+            setParam (p, params::engB_wt_pos, 1.0f);     // square
+            p.captureEngineB();
+            expectWithinAbsoluteError (p.state.partialAmps[0].load(), 1.0f, 1.0e-3f);
+            expectWithinAbsoluteError (p.state.partialAmps[2].load(), 1.0f / 3.0f, 0.01f);
+            expectLessThan (p.state.partialAmps[1].load(), 0.01f);
+
+            for (int k = 0; k < kMaxPartials; ++k) p.state.setPartial (k, k == 0 ? 1.0f : 0.0f);
+            setParam (p, params::engB_wt_pos, 0.0f);     // sine carrier
+            setParam (p, params::engB_warp_mode, 1.0f);
+            setParam (p, params::engB_warp_amt, 0.1f);
+            p.captureEngineB();
+            // sin (x + I sin x): harmonic n has amplitude |J(n-1) (I) -/+ J(n+1) (I)|
+            const double I = 0.4 * juce::MathConstants<double>::pi;
+            const double h1 = std::cyl_bessel_j (0.0, I) - std::cyl_bessel_j (2.0, I), h2 = std::cyl_bessel_j (1.0, I) + std::cyl_bessel_j (3.0, I);
+            expectWithinAbsoluteError ((double) p.state.partialAmps[1].load() / p.state.partialAmps[0].load(), h2 / h1, 0.01);
+        }
+    }
+};
+
+static UiTests uiTests;

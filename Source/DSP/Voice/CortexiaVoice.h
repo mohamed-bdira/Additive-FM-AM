@@ -51,6 +51,7 @@ namespace cortexia
         bool heldBySustain = false;
         bool keyDown = false;
 
+        const std::array<float, kMaxPartials>& getPartialMags() const noexcept { return partialMags; }
         const ModSourceValues& getSources() const noexcept { return sources; }
 
     private:

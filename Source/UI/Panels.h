@@ -1,0 +1,163 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "CortexiaLookAndFeel.h"
+#include "ModDragOverlay.h"
+#include "MsegEditor.h"
+#include "NeuralVisualizer.h"
+#include "PartialEditor.h"
+#include "PluginProcessor.h"
+
+namespace cortexia::ui
+{
+    // Drop-down bound to a choice or integer parameter
+    class ParamChoice final : public juce::ComboBox
+    {
+    public:
+        ParamChoice (CortexiaAudioProcessor&, int paramIndex);
+    private:
+        std::unique_ptr<juce::ComboBoxParameterAttachment> attachment;
+    };
+
+    class ParamToggle final : public juce::ToggleButton
+    {
+    public:
+        ParamToggle (CortexiaAudioProcessor&, int paramIndex, const juce::String& label, juce::Colour);
+    private:
+        std::unique_ptr<juce::ButtonParameterAttachment> attachment;
+    };
+
+    class Panel : public juce::Component
+    {
+    public:
+        explicit Panel (CortexiaAudioProcessor& p) : processor (p) {}
+        void paint (juce::Graphics&) override;
+
+    protected:
+        ModKnob& addKnob (int param, const juce::String& label, juce::Colour);
+        static void layoutRow (juce::Rectangle<int>, std::initializer_list<juce::Component*>);
+
+        CortexiaAudioProcessor& processor;
+        juce::OwnedArray<ModKnob> knobs;
+    };
+
+    class HeaderPanel final : public Panel, private juce::Timer
+    {
+    public:
+        explicit HeaderPanel (CortexiaAudioProcessor&);
+        ~HeaderPanel() override { stopTimer(); }
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void setReadout (int voices, float cpu);
+    private:
+        void timerCallback() override;
+        void showPresetMenu();
+        void showSaveDialog();
+        juce::TextButton previous { "<" }, next { ">" }, name, save { "Save" }, panic { "Panic" };
+        ParamChoice quality, polyphony;
+        ParamToggle mpe;
+        ModKnob &glide, &bend, &pan, &master;
+        int voices = 0;
+        float cpu = 0.0f;
+    };
+
+    class EngineAPanel final : public Panel
+    {
+    public:
+        explicit EngineAPanel (CortexiaAudioProcessor&);
+        void resized() override;
+    private:
+        void showShapeMenu();
+        ParamToggle power;
+        juce::TextButton harmonics { "Harmonics" }, curve { "Filter curve" }, shapes { "Shape" };
+        PartialEditor editor;
+    };
+
+    class HubPanel final : public Panel
+    {
+    public:
+        explicit HubPanel (CortexiaAudioProcessor&);
+        void resized() override;
+        NeuralVisualizer visualizer;
+    private:
+        ParamChoice mixMode;
+        juce::TextButton capture;
+    };
+
+    class WavetableView final : public juce::Component, private juce::Timer
+    {
+    public:
+        explicit WavetableView (CortexiaAudioProcessor&);
+        ~WavetableView() override { stopTimer(); }
+        void paint (juce::Graphics&) override;
+    private:
+        void timerCallback() override;
+        CortexiaAudioProcessor& processor;
+        std::vector<std::vector<float>> frames;      // decimated for display
+        int shownRevision = -1;
+        float shownPosition = -1.0f;
+    };
+
+    class EngineBPanel final : public Panel, private juce::Timer
+    {
+    public:
+        explicit EngineBPanel (CortexiaAudioProcessor&);
+        ~EngineBPanel() override { stopTimer(); }
+        void resized() override;
+    private:
+        void timerCallback() override;
+        void chooseFile();
+        ParamToggle power;
+        juce::ComboBox tables;
+        WavetableView view;
+        ParamChoice warpMode;
+        std::unique_ptr<juce::FileChooser> chooser;
+        juce::String shownName;
+    };
+
+    // Magnitude response of filter 1 at its current settings
+    class FilterCurve final : public juce::Component, private juce::Timer
+    {
+    public:
+        explicit FilterCurve (CortexiaAudioProcessor&);
+        ~FilterCurve() override { stopTimer(); }
+        void paint (juce::Graphics&) override;
+    private:
+        void timerCallback() override;
+        CortexiaAudioProcessor& processor;
+        std::array<float, 4> shown {};
+    };
+
+    class FilterPanel final : public Panel
+    {
+    public:
+        explicit FilterPanel (CortexiaAudioProcessor&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+    private:
+        ParamToggle power1, power2;
+        ParamChoice type, scale, routing;
+        FilterCurve response;
+    };
+
+    class MacroPanel final : public Panel
+    {
+    public:
+        explicit MacroPanel (CortexiaAudioProcessor&);
+        void resized() override;
+    private:
+        juce::OwnedArray<ModSourcePill> pills;
+    };
+
+    // Envelopes / LFOs / Matrix / Effects, with every other modulation source kept in reach above
+    class DeckPanel final : public Panel
+    {
+    public:
+        explicit DeckPanel (CortexiaAudioProcessor&);
+        void resized() override;
+        void showPage (int);
+    private:
+        juce::OwnedArray<juce::TextButton> tabs;
+        juce::OwnedArray<ModSourcePill> pills;
+        juce::OwnedArray<juce::Component> pages;
+    };
+}
