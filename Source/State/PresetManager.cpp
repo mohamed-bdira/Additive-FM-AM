@@ -1,4 +1,5 @@
 #include "PresetManager.h"
+#include "FactoryPresets.h"
 
 namespace cortexia
 {
@@ -76,13 +77,18 @@ namespace cortexia
         return juce::Result::ok();
     }
 
-    juce::String PresetManager::getCategory (int) const { return {}; }
+    juce::String PresetManager::getCategory (int index) const
+    {
+        return index >= 1 && index < getNumFactoryPresets() ? juce::String (factory::getPresets()[static_cast<size_t> (index - 1)].category) : juce::String();
+    }
 
-    int PresetManager::getNumFactoryPresets() const noexcept { return 1; }
+    int PresetManager::getNumFactoryPresets() const noexcept { return 1 + static_cast<int> (factory::getPresets().size()); }
 
     juce::StringArray PresetManager::getPresetNames() const
     {
         juce::StringArray names { "Init" };
+        for (const auto& p : factory::getPresets())
+            names.add (p.name);
         for (const auto& f : userPresets)
             names.add (f.getFileNameWithoutExtension());
         return names;
@@ -100,7 +106,9 @@ namespace cortexia
         {
             resetParameters();
             state.resetToDefaults();
-            setCurrentName ("Init");
+            if (index > 0)
+                factory::apply (factory::getPresets()[static_cast<size_t> (index - 1)], apvts, state);
+            setCurrentName (getPresetNames()[index]);
         }
         else
         {
