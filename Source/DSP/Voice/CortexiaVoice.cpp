@@ -68,6 +68,8 @@ namespace cortexia
             for (auto& s : *pair)
                 s.reset();
 
+        filter1.reset();
+        resonator.reset();
         spectral.reset();
         compensated = ctx.compensated;
         subBlockIndex = drain = 0;
@@ -186,6 +188,7 @@ namespace cortexia
         else
             bend *= p (params::bend_range);
 
+        bendSemitones = bend;
         const float pitch = glidePitch + bend;
         f0A = math::midiToHz (pitch + 12.0f * std::round (p (params::engA_octave))
                               + std::round (p (params::engA_semi)) + 0.01f * p (params::engA_fine));
@@ -313,6 +316,15 @@ namespace cortexia
         now.bToA = p (params::xmod_b_to_a_am);
         now.mixMode = pi (params::mix_mode);
         now.splitFreq = p (params::split_freq);
+        now.filterOn = p (params::flt1_enable) >= 0.5f;
+        now.filter = { pi (params::flt1_type),
+                       p (params::flt1_cutoff) * math::semitonesToRatio ((glidePitch + bendSemitones - 60.0f) * p (params::flt1_keytrack)),
+                       p (params::flt1_res), p (params::flt1_drive) };
+        now.resonatorOn = p (params::flt2_enable) >= 0.5f;
+        now.resonatorQ = p (params::flt2_q);
+        now.resonatorMix = p (params::flt2_mix);
+        now.bendRatio = math::semitonesToRatio (bendSemitones);
+        now.parallelFilters = pi (params::flt_routing) == 1;
         panGains (p (params::voice_pan), now.panL, now.panR);
 
         if (firstSubBlock)
@@ -360,6 +372,33 @@ namespace cortexia
         }
     }
 
+    // Serial: mix -> filter 1 -> resonator. Parallel: both hear the mix and the resonator's mix
+    // control crossfades between them.
+    void CortexiaVoice::applyFilters (const ControlFrame& c, const RenderContext& ctx) noexcept
+    {
+        alignas (32) SubBlock wetL, wetR;
+        const auto runResonator = [&]
+        {
+            resonator.process (aLeft.data(), aRight.data(), wetL.data(), wetR.data(), kSubBlockSize,
+                               ctx.resonatorTuning, c.bendRatio, c.resonatorQ, sampleRate);
+        };
+
+        if (c.resonatorOn && c.parallelFilters)
+            runResonator();
+        if (c.filterOn)
+            filter1.process (aLeft.data(), aRight.data(), kSubBlockSize, c.filter, sampleRate);
+        if (c.resonatorOn && ! c.parallelFilters)
+            runResonator();
+
+        if (c.resonatorOn)
+            for (size_t i = 0; i < kSubBlockSize; ++i)
+            {
+                const float mix = math::lerp (lastFrame.resonatorMix, c.resonatorMix, static_cast<float> (i + 1) / kSubBlockSize);
+                aLeft[i] += (wetL[i] - aLeft[i]) * mix;
+                aRight[i] += (wetR[i] - aRight[i]) * mix;
+            }
+    }
+
     void CortexiaVoice::renderSubBlock (const RenderContext& ctx) noexcept
     {
         updateModulation (ctx);
@@ -373,6 +412,7 @@ namespace cortexia
 
         const auto& c = exchangeControls();
         mixEngines (c);
+        applyFilters (c, ctx);
 
         for (size_t i = 0; i < kSubBlockSize; ++i)
         {

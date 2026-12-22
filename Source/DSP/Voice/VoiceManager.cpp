@@ -193,6 +193,15 @@ namespace cortexia
                 }
     }
 
+    void VoiceManager::updateResonatorTuning (RenderContext& ctx) const noexcept
+    {
+        std::array<bool, 128> notes {};
+        for (const auto& v : voices)
+            if (v.isActive() && (v.keyDown || v.heldBySustain))
+                notes[static_cast<size_t> (v.getNote())] = true;
+        ctx.resonatorTuning.update (notes, static_cast<int> (ctx.param (params::flt2_scale) + 0.5f));
+    }
+
     void VoiceManager::render (float* left, float* right, int numSamples, const RenderContext& ctx) noexcept
     {
         for (auto& v : voices)

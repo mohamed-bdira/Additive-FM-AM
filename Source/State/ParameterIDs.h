@@ -87,6 +87,7 @@ namespace cortexia::params
         CTX_CHOICE (mix_mode, "Parallel Mix Mode", 1, 0, "Blend|Crossover Split") \
         CTX_LOG    (split_freq, "Crossover Freq", 40.0f, 2000.0f, 200.0f, "Hz") \
         \
+        CTX_BOOL   (flt1_enable, "Filter 1 On", 1) \
         CTX_CHOICE (flt1_type, "Filter 1 Mode", 4, 1, "LP12|LP24|BP|HP|Notch") \
         CTX_LOG    (flt1_cutoff, "Filter 1 Cutoff", 20.0f, 20000.0f, 12000.0f, "Hz") \
         CTX_FLOAT  (flt1_res, "Filter 1 Resonance", 0.0f, 1.0f, 0.15f, "") \

@@ -7,7 +7,9 @@
 #include "DSP/Engines/SpectralIfftEngine.h"
 #include "DSP/Engines/SpectralWarps.h"
 #include "DSP/Engines/WavetableFmEngine.h"
+#include "DSP/Filters/ColorBassResonator.h"
 #include "DSP/Filters/LinkwitzRileyCrossover.h"
+#include "DSP/Filters/ZdfSvfFilter.h"
 #include "DSP/Modulation/AhdsrEnvelope.h"
 #include "DSP/Modulation/ModulationMatrix.h"
 
@@ -62,6 +64,9 @@ namespace cortexia
             float splitFreq = 200.0f;
             float panL = 1.0f, panR = 1.0f;
             int mixMode = 0;
+            bool filterOn = true, resonatorOn = false, parallelFilters = false;
+            ZdfSvfFilter::Settings filter;
+            float resonatorQ = 25.0f, resonatorMix = 0.0f, bendRatio = 1.0f;
         };
 
         void renderSubBlock (const RenderContext&) noexcept;
@@ -70,6 +75,7 @@ namespace cortexia
         void renderEngineA (const RenderContext&) noexcept;
         void renderEngineB (const RenderContext&) noexcept;
         void mixEngines (const ControlFrame&) noexcept;
+        void applyFilters (const ControlFrame&, const RenderContext&) noexcept;
         const ControlFrame& exchangeControls() noexcept;
         void delayGenerators() noexcept;
 
@@ -83,7 +89,7 @@ namespace cortexia
         float glidePitch = 60.0f, glideStep = 0.0f;
         int glideSubBlocks = 0;
         bool glidePending = false;
-        float f0A = 440.0f, f0B = 440.0f;
+        float f0A = 440.0f, f0B = 440.0f, bendSemitones = 0.0f;
 
         ParamValues mod {};                       // modulated parameter values for this sub-block
         ModSourceValues sources {};
@@ -97,6 +103,8 @@ namespace cortexia
         WavetableFmEngine engineB;
         VoiceModBus bus;
         std::array<LinkwitzRileyCrossover, 2> splitA, splitB;   // left, right
+        ZdfSvfFilter filter1;
+        ColorBassResonator resonator;
 
 
         // Partials 17+ come out kIfftHopSize samples late, so everything else is delayed to match.
