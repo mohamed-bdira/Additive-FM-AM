@@ -1,7 +1,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <iostream>
 
-// Usage: CortexiaTests [category]
+// Usage: CortexiaTests [category]. Benchmarks only run when asked for: CortexiaTests bench
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -15,7 +15,13 @@ int main (int argc, char** argv)
     if (argc > 1)
         runner.runTestsInCategory (argv[1]);
     else
-        runner.runAllTests();
+    {
+        juce::Array<juce::UnitTest*> tests;
+        for (auto* t : juce::UnitTest::getAllTests())
+            if (t->getCategory() != "bench")
+                tests.add (t);
+        runner.runTests (tests);
+    }
 
     int failures = 0, passes = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)
