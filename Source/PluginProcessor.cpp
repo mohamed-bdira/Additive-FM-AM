@@ -4,7 +4,8 @@
 CortexiaAudioProcessor::CortexiaAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "Parameters", cortexia::params::createLayout()),
-      presets (apvts, state)
+      presets (apvts, state),
+      history (apvts, state, presets)
 {
     rawParams.attach (apvts);
     startTimerHz (10);
@@ -18,6 +19,7 @@ void CortexiaAudioProcessor::timerCallback()
     if (getLatencySamples() != engine.getLatencySamples())
         setLatencySamples (engine.getLatencySamples());
     state.wavetable.collectGarbage();
+    history.update();
 }
 
 bool CortexiaAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -144,7 +146,11 @@ void CortexiaAudioProcessor::getStateInformation (juce::MemoryBlock& dest)
 void CortexiaAudioProcessor::setStateInformation (const void* data, int size)
 {
     if (const auto xml = getXmlFromBinary (data, size))
+    {
+        history.requestReset();     // before as well: an update may run while the state is half loaded
         presets.restoreStateXml (*xml);
+        history.requestReset();
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new CortexiaAudioProcessor(); }

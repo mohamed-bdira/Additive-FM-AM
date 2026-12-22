@@ -61,6 +61,64 @@ struct PresetTests final : juce::UnitTest
             expect (db > -30.0 && db < -4.0, juce::String (preset.name) + " " + juce::String (db, 1) + " dB");
         }
 
+        beginTest ("The library can be searched by name, category and tag");
+        {
+            CortexiaAudioProcessor p;
+            auto& m = p.presets;
+            const auto nameOf = [&] (int i) { return m.getLibrary()[(size_t) i].name; };
+            expect (m.getLibrary().size() >= all.size() + 1);
+            auto found = m.search ("neuro");
+            expect (! found.empty() && nameOf (found[0]) == "Neuro Reese");
+            for (int i : m.search ("", "Pad"))
+                expectEquals (m.getLibrary()[(size_t) i].category, juce::String ("Pad"));
+            const auto two = m.search ("  WIDE pad ");
+            expectGreaterThan ((int) two.size(), 3);
+            for (int i : two)
+                expect (m.getLibrary()[(size_t) i].tags.contains ("wide"), nameOf (i));
+            expect (m.search ("zzzz").empty());
+            expectEquals ((int) m.search ("").size(), (int) m.getLibrary().size());
+            int untagged = 0;
+            for (const auto& i : m.getLibrary())
+                untagged += i.tags.isEmpty() && i.name != "Init" ? 1 : 0;
+            expectLessThan (untagged, 4);
+        }
+
+        beginTest ("User presets: save with tags, favourite, reload, survive a second instance");
+        {
+            const auto folder = juce::File::createTempFile ({});
+            {
+                CortexiaAudioProcessor a, b;
+                a.presets.setFolder (folder);
+                setParam (a, params::polyphony, 1.0f);
+                setParam (a, params::flt1_res, 0.61f);
+                expect (a.presets.saveUserPreset ("Test: one", "festival, my set").wasOk());
+                expect (a.presets.saveUserPreset ("  ").failed());
+                const int index = a.presets.getCurrentIndex();
+                const auto info = a.presets.getLibrary()[(size_t) index];
+                expectEquals (info.category, juce::String (PresetManager::kUserCategory));
+                expect (info.tags.contains ("festival") && info.tags.contains ("my set") && info.tags.contains ("mono"));
+                expect (a.presets.setFavourite (index, true).wasOk());
+                expect (a.presets.setFavourite (3, true).wasOk());
+
+                b.presets.setFolder (folder);
+                expectEquals ((int) b.presets.search ({}, {}, true).size(), 2);
+                const auto mine = b.presets.search ("festival");
+                expectEquals ((int) mine.size(), 1);
+                expect (b.presets.loadPreset (mine[0]));
+                expectWithinAbsoluteError (b.apvts.getRawParameterValue ("flt1_res")->load(), 0.61f, 1.0e-4f);
+                expect (b.presets.setFavourite (3, false).wasOk());
+                a.presets.refreshUserPresets();
+                expectEquals ((int) a.presets.search ({}, {}, true).size(), 1);
+                expect (b.presets.deleteUserPreset (3).failed());
+
+                // An earlier file moves the later ones along; the current one is still itself.
+                expect (b.presets.saveUserPreset ("A first").wasOk());
+                a.presets.refreshUserPresets();
+                expectEquals (a.presets.getLibrary()[(size_t) a.presets.getCurrentIndex()].name, info.name);
+            }
+            folder.deleteRecursively();
+        }
+
         beginTest ("Loading a preset leaves nothing behind from the last one");
         {
             CortexiaAudioProcessor a, b;

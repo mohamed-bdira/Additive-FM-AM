@@ -11,8 +11,8 @@ Two engines play every note together and can modulate each other at audio rate:
 
 After the engines: a zero-delay-feedback filter, a 16-band resonator that follows the chord you
 play, a 32-slot modulation matrix with three envelopes, four drawable LFOs and eight macros, and a master rack
-with distortion, OTT, chorus, spectral-blur delay, reverb and limiter. 80 factory presets are included, each
-with four named macros.
+with distortion, OTT, chorus, spectral-blur delay, reverb and limiter. 80 factory presets are included, in a
+browser with search, tags and favourites, each with four named macros. Every edit can be undone, and A/B compare keeps two versions of a patch side by side.
 
 ![Cortexia](docs/images/cortexia.png)
 
@@ -46,7 +46,7 @@ plugin folder. x86-64 builds need a CPU with AVX2 and FMA (Intel Haswell or AMD 
 ## Tests
 
 `CortexiaTests` runs everything. Name one or more categories to run only those: `state`, `voice`,
-`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `realtime`. The UI tests need a
+`engineB`, `spectral`, `filter`, `modulation`, `fx`, `ui`, `preset`, `macro`, `history`, `realtime`. The UI tests need a
 display, or `xvfb-run` on Linux.
 
 `CortexiaTests bench` measures CPU load per audio block.

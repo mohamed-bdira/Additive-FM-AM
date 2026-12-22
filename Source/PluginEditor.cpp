@@ -5,14 +5,17 @@ using namespace cortexia::ui;
 static const char kTypingKeys[] = "awsedftgyhujkolp;";   // C to E, an octave and a third up
 
 CortexiaAudioProcessorEditor::CortexiaAudioProcessorEditor (CortexiaAudioProcessor& p)
-    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), filters (p), macros (p), deck (p)
+    : AudioProcessorEditor (p), processor (p), header (p), engineA (p), hub (p), engineB (p), filters (p), macros (p), deck (p), browser (p)
 {
     typedNotes.fill (-1);
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (content);
     for (auto* c : std::initializer_list<juce::Component*> { &header, &engineA, &hub, &engineB, &filters, &macros, &deck })
         content.addAndMakeVisible (c);
+    content.addChildComponent (browser);
     content.addChildComponent (overlay);
+    header.onBrowse = [this] { browser.isVisible() ? browser.close() : browser.open(); };
+    browser.onClose = [this] { grabKeyboardFocus(); };
 
     setWantsKeyboardFocus (true);
     setResizable (true, true);
@@ -48,6 +51,7 @@ void CortexiaAudioProcessorEditor::resized()
     filters.setBounds (0, 396, 1280, 134);
     macros.setBounds (0, 530, 320, 270);
     deck.setBounds (320, 530, 960, 270);
+    browser.setBounds (0, 56, kWidth, kHeight - 56);
     overlay.setBounds (0, 0, kWidth, kHeight);
 }
 
@@ -63,6 +67,14 @@ void CortexiaAudioProcessorEditor::dragOperationEnded (const juce::DragAndDropTa
 //==============================================================================
 bool CortexiaAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
 {
+    if (k.getModifiers().isCommandDown() && (k.isKeyCode ('Z') || k.isKeyCode ('Y')))
+    {
+        if (k.isKeyCode ('Y') || k.getModifiers().isShiftDown())
+            processor.history.redo();
+        else
+            processor.history.undo();
+        return true;
+    }
     if (k.getModifiers().isCommandDown() || k.getModifiers().isCtrlDown() || k.getModifiers().isAltDown())
         return false;
     const auto c = juce::CharacterFunctions::toLowerCase (static_cast<juce::juce_wchar> (k.getKeyCode()));

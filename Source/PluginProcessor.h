@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "DSP/SynthEngine.h"
 #include "State/ParameterIDs.h"
+#include "State/PatchHistory.h"
 #include "State/PresetManager.h"
 #include "State/SynthState.h"
 
@@ -40,6 +41,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     cortexia::SynthState state;
     cortexia::PresetManager presets;
+    cortexia::PatchHistory history;
 
     // Message thread. Plays a note from the typing keyboard; dropped if the queue is full.
     void playFromUi (const juce::MidiMessage&) noexcept;

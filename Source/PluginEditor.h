@@ -3,6 +3,7 @@
 #include <juce_opengl/juce_opengl.h>
 #include "PluginProcessor.h"
 #include "UI/Panels.h"
+#include "UI/PresetBrowser.h"
 
 class CortexiaAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            public juce::DragAndDropContainer,
@@ -24,6 +25,7 @@ public:
     void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) override;
 
     cortexia::ui::DeckPanel& getDeck() noexcept { return deck; }
+    cortexia::ui::PresetBrowser& getBrowser() noexcept { return browser; }
     cortexia::ui::NeuralVisualizer& getVisualizer() noexcept { return hub.visualizer; }
 
 private:
@@ -42,6 +44,7 @@ private:
     cortexia::ui::FilterPanel filters;
     cortexia::ui::MacroPanel macros;
     cortexia::ui::DeckPanel deck;
+    cortexia::ui::PresetBrowser browser;
     cortexia::ui::ModDragOverlay overlay { content };
     juce::TooltipWindow tooltips { this, 600 };
 

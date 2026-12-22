@@ -29,7 +29,7 @@ namespace cortexia
         struct WavetableSource
         {
             juce::String name;
-            std::vector<float> frames;    // consecutive kWavetableSize-sample cycles
+            std::shared_ptr<const std::vector<float>> frames;    // consecutive kWavetableSize-sample cycles
         };
         void loadFactoryWavetable (int index);
         juce::Result loadWavetableFile (const juce::File&);
@@ -47,6 +47,21 @@ namespace cortexia
         void setPartial (int index, float amp) noexcept;
         void setCurvePoint (int index, float gain) noexcept;
         void resetToDefaults();
+
+        // Cheap copies for undo and A/B compare: the wavetable is shared, not duplicated.
+        struct Snapshot
+        {
+            std::array<float, kMaxPartials> partials;
+            std::array<float, kSpectralCurveSize> curve;
+            std::array<ModSlot, kMaxModSlots> mods;
+            std::array<MsegShape, kNumMsegs> msegs;
+            std::array<juce::String, kNumMacros> macroNames;
+            WavetableSource source;
+            std::shared_ptr<const MipmapWavetable> table;
+        };
+        Snapshot capture() const;
+        void apply (const Snapshot& from, const Snapshot& to);    // writes only what differs
+        static juce::String describeChange (const Snapshot&, const Snapshot&);    // empty when equal
 
         std::unique_ptr<juce::XmlElement> createXml() const;
         void restoreFromXml (const juce::XmlElement*); // null or malformed parts fall back to defaults

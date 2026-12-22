@@ -70,15 +70,29 @@ namespace cortexia::ui
           glide (addKnob (glide_time, "Glide", colours::filter)), bend (addKnob (bend_range, "Bend", colours::filter)),
           pan (addKnob (voice_pan, "Pan", colours::filter)), master (addKnob (master_gain, "Master", colours::filter))
     {
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &panic, &quality, &polyphony, &mpe })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &undo, &redo, &slotA, &slotB, &copy, &panic, &quality, &polyphony, &mpe })
             addAndMakeVisible (c);
         previous.setTitle ("Previous preset");
         next.setTitle ("Next preset");
-        previous.onClick = [this] { processor.presets.loadNext (-1); };
-        next.onClick = [this] { processor.presets.loadNext (1); };
-        name.onClick = [this] { showPresetMenu(); };
+        previous.onClick = [this] { processor.history.perform ("Previous preset", [this] { processor.presets.loadNext (-1); }); };
+        next.onClick = [this] { processor.history.perform ("Next preset", [this] { processor.presets.loadNext (1); }); };
+        name.onClick = [this] { if (onBrowse) onBrowse(); };
+        name.setTooltip ("Browse presets");
         name.setColour (juce::TextButton::buttonColourId, colours::well);
         save.onClick = [this] { showSaveDialog(); };
+        undo.onClick = [this] { processor.history.undo(); timerCallback(); };
+        redo.onClick = [this] { processor.history.redo(); timerCallback(); };
+        for (auto* b : { &slotA, &slotB })
+        {
+            b->setRadioGroupId (4);
+            b->setClickingTogglesState (true);
+            b->setTooltip ("Compare two versions of this patch. Each keeps its own undo history.");
+        }
+        slotA.setConnectedEdges (juce::Button::ConnectedOnRight);
+        slotB.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        slotA.onClick = [this] { processor.history.selectCompareSlot (0); timerCallback(); };
+        slotB.onClick = [this] { processor.history.selectCompareSlot (1); timerCallback(); };
+        copy.onClick = [this] { processor.history.copyToOtherSlot(); };
         panic.onClick = [this] { processor.panic(); };
         panic.setTooltip ("Silence every voice now");
         quality.setTooltip ("Engine B oversampling: higher is cleaner and uses more CPU");
@@ -92,6 +106,32 @@ namespace cortexia::ui
     {
         if (const auto n = processor.presets.getCurrentName(); n != name.getButtonText())
             name.setButtonText (n);
+
+        const auto& h = processor.history;
+        undo.setEnabled (h.canUndo());
+        redo.setEnabled (h.canRedo());
+        undo.setTooltip (h.canUndo() ? "Undo: " + h.getUndoName() : juce::String ("Nothing to undo"));
+        redo.setTooltip (h.canRedo() ? "Redo: " + h.getRedoName() : juce::String ("Nothing to redo"));
+        const bool a = h.getCompareSlot() == 0;
+        (a ? slotA : slotB).setToggleState (true, juce::dontSendNotification);
+        copy.setButtonText (juce::String (juce::CharPointer_UTF8 (a ? "A \xe2\x86\x92 B" : "B \xe2\x86\x92 A")));
+        copy.setTooltip (a ? "Copy this version over B" : "Copy this version over A");
+    }
+
+    void ArrowButton::paintButton (juce::Graphics& g, bool over, bool down)
+    {
+        g.setColour (colours::raised.brighter (down ? 0.2f : over && isEnabled() ? 0.1f : 0.0f));
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+
+        // Three quarters of a turn with the arrowhead at the open end, mirrored for redo
+        const auto c = getLocalBounds().toFloat().getCentre();
+        juce::Path arc, head;
+        arc.addCentredArc (c.x, c.y + 1.0f, 5.5f, 5.5f, 0.0f, -juce::MathConstants<float>::halfPi * 0.75f, juce::MathConstants<float>::pi * 0.95f, true);
+        head.addTriangle (c.x - 8.5f, c.y - 1.0f, c.x - 7.0f, c.y - 7.5f, c.x - 1.5f, c.y - 3.5f);
+        const auto mirror = back ? juce::AffineTransform() : juce::AffineTransform::scale (-1.0f, 1.0f, c.x, c.y);
+        g.setColour (colours::text.withAlpha (isEnabled() ? 1.0f : 0.3f));
+        g.strokePath (arc, juce::PathStrokeType (1.8f), mirror);
+        g.fillPath (head, mirror);
     }
 
     void HeaderPanel::setReadout (int v, float c)
@@ -104,62 +144,11 @@ namespace cortexia::ui
         }
     }
 
-    void HeaderPanel::showPresetMenu()
-    {
-        processor.presets.refreshUserPresets();
-        const auto names = processor.presets.getPresetNames();
-        const int factory = processor.presets.getNumFactoryPresets(), current = processor.presets.getCurrentIndex();
-
-        juce::PopupMenu menu, user;
-        juce::StringArray categories;
-        std::vector<juce::PopupMenu> subs;
-        for (int i = 0; i < names.size(); ++i)
-        {
-            if (i >= factory)
-            {
-                user.addItem (i + 1, names[i], true, i == current);
-                continue;
-            }
-            const auto category = processor.presets.getCategory (i);
-            if (category.isEmpty())
-            {
-                menu.addItem (i + 1, names[i], true, i == current);
-                continue;
-            }
-            int c = categories.indexOf (category);
-            if (c < 0)
-            {
-                c = categories.size();
-                categories.add (category);
-                subs.emplace_back();
-            }
-            subs[static_cast<size_t> (c)].addItem (i + 1, names[i], true, i == current);
-        }
-        for (int c = 0; c < categories.size(); ++c)
-            menu.addSubMenu (categories[c], subs[static_cast<size_t> (c)]);
-        menu.addSeparator();
-        menu.addSubMenu (user.getNumItems() > 0 ? "Your presets" : "Your presets (none saved yet)", user, user.getNumItems() > 0);
-        menu.addItem (100000, "Open preset folder");
-
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (name),
-            [safe = juce::Component::SafePointer<HeaderPanel> (this)] (int r)
-            {
-                if (safe == nullptr || r == 0)
-                    return;
-                if (r == 100000)
-                {
-                    PresetManager::getUserPresetFolder().createDirectory();
-                    PresetManager::getUserPresetFolder().revealToUser();
-                }
-                else if (! safe->processor.presets.loadPreset (r - 1))
-                    showError (safe, "Preset not loaded", "The file is damaged or was made by a newer version of Cortexia.");
-            });
-    }
-
     void HeaderPanel::showSaveDialog()
     {
         auto* dialog = new juce::AlertWindow ("Save preset", "Saving under an existing name replaces that preset.", juce::MessageBoxIconType::NoIcon, this);
         dialog->addTextEditor ("name", processor.presets.getCurrentName(), "Name");
+        dialog->addTextEditor ("tags", {}, "Tags, separated by commas (optional)");
         dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
         dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         dialog->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -167,7 +156,7 @@ namespace cortexia::ui
             {
                 if (r != 1 || safe == nullptr)
                     return;
-                if (const auto result = safe->processor.presets.saveUserPreset (dialog->getTextEditorContents ("name")); result.failed())
+                if (const auto result = safe->processor.presets.saveUserPreset (dialog->getTextEditorContents ("name"), dialog->getTextEditorContents ("tags")); result.failed())
                     showError (safe, "Preset not saved", result.getErrorMessage());
             }), true);
     }
@@ -193,27 +182,32 @@ namespace cortexia::ui
 
         g.setFont (font (12.5f));
         g.setColour (colours::dim);
-        g.drawText ("Active", 634, 11, 44, 16, juce::Justification::centredLeft);
-        g.drawText ("CPU", 634, 29, 44, 16, juce::Justification::centredLeft);
-        g.drawText ("Voices", 744, 4, 60, 15, juce::Justification::centred);
-        g.drawText ("Quality", 812, 4, 60, 15, juce::Justification::centred);
+        g.drawText ("Active", 700, 11, 44, 16, juce::Justification::centredLeft);
+        g.drawText ("CPU", 700, 29, 44, 16, juce::Justification::centredLeft);
+        g.drawText ("Voices", 794, 4, 54, 15, juce::Justification::centred);
+        g.drawText ("Quality", 852, 4, 54, 15, juce::Justification::centred);
         g.setColour (colours::text);
-        g.drawText (juce::String (voices), 676, 11, 46, 16, juce::Justification::centredRight);
+        g.drawText (juce::String (voices), 738, 11, 44, 16, juce::Justification::centredRight);
         g.setColour (cpu > 80.0f ? colours::engineB : colours::text);
-        g.drawText (juce::String (juce::roundToInt (cpu)) + "%", 676, 29, 46, 16, juce::Justification::centredRight);
+        g.drawText (juce::String (juce::roundToInt (cpu)) + "%", 738, 29, 44, 16, juce::Justification::centredRight);
     }
 
     void HeaderPanel::resized()
     {
         const int y = 15, h = 26;
-        previous.setBounds (204, y, 26, h);
-        name.setBounds (234, y, 220, h);
-        next.setBounds (458, y, 26, h);
-        save.setBounds (494, y, 52, h);
-        panic.setBounds (560, y, 56, h);
-        polyphony.setBounds (744, 21, 60, 24);
-        quality.setBounds (812, 21, 60, 24);
-        mpe.setBounds (888, y, 62, h);
+        previous.setBounds (190, y, 24, h);
+        name.setBounds (217, y, 174, h);
+        next.setBounds (394, y, 24, h);
+        save.setBounds (424, y, 46, h);
+        undo.setBounds (484, y, 26, h);
+        redo.setBounds (513, y, 26, h);
+        slotA.setBounds (553, y, 24, h);
+        slotB.setBounds (577, y, 24, h);
+        copy.setBounds (604, y, 42, h);
+        panic.setBounds (650, y, 44, h);
+        polyphony.setBounds (794, 21, 54, 24);
+        quality.setBounds (852, 21, 54, 24);
+        mpe.setBounds (914, y, 62, h);
         auto r = getLocalBounds().removeFromRight (290).withTrimmedRight (8).withTrimmedTop (2);
         layoutRow (r, { &glide, &bend, &pan, &master });
     }
@@ -308,7 +302,7 @@ namespace cortexia::ui
         addAndMakeVisible (mixMode);
         addAndMakeVisible (capture);
         capture.setTooltip ("Analyse Engine B's current sound and load its harmonics into Engine A");
-        capture.onClick = [this] { processor.captureEngineB(); };
+        capture.onClick = [this] { processor.history.perform ("Capture B to A", [this] { processor.captureEngineB(); }); };
         const auto arrow = juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x92 "));
         addKnob (xmod_a_to_b_pm, "A" + arrow + "B phase", colours::engineB);
         addKnob (xmod_a_to_b_am, "A" + arrow + "B amp", colours::engineB);
