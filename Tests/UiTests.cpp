@@ -35,14 +35,15 @@ struct UiTests final : juce::UnitTest
         beginTest ("Editor opens, paints every page and closes while audio runs");
         {
             CortexiaAudioProcessor p;
+            p.presets.loadPreset (2);
             setParam (p, params::engA_unison_v, 3.0f);
             setParam (p, params::engB_wt_pos, 0.45f);
             setParam (p, params::engB_warp_amt, 0.2f);
             setParam (p, params::flt1_cutoff, 2600.0f);
             setParam (p, params::flt1_res, 0.6f);
-            p.state.matrix.setSlot (0, { ModSource::Env2, false, params::flt1_cutoff, 0.35f });
-            p.state.matrix.setSlot (1, { ModSource::Lfo1, true, params::engB_wt_pos, 0.2f });
-            p.state.matrix.setSlot (2, { ModSource::Macro1, false, params::engB_warp_amt, 0.5f });
+            p.state.matrix.setSlot (20, { ModSource::Env2, false, params::flt1_cutoff, 0.35f });
+            p.state.matrix.setSlot (21, { ModSource::Lfo1, true, params::engB_wt_pos, 0.2f });
+            p.state.matrix.setSlot (22, { ModSource::Macro1, false, params::engB_warp_amt, 0.5f });
 
             std::unique_ptr<CortexiaAudioProcessorEditor> editor (dynamic_cast<CortexiaAudioProcessorEditor*> (p.createEditor()));
             expect (editor != nullptr);

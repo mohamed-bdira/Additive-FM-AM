@@ -581,9 +581,35 @@ namespace cortexia::ui
     {
         for (int m = 0; m < kNumMacros; ++m)
         {
-            addKnob (macro_1 + m, {}, colours::macro);
+            addKnob (macro_1 + m, {}, colours::macro).onRename = [this, m] { rename (m); };
             addAndMakeVisible (pills.add (new ModSourcePill (static_cast<ModSource> (static_cast<int> (ModSource::Macro1) + m))));
         }
+        timerCallback();
+        startTimerHz (10);
+    }
+
+    void MacroPanel::timerCallback()
+    {
+        for (int m = 0; m < kNumMacros; ++m)
+            knobs[m]->setLabel (processor.state.getMacroName (m));
+    }
+
+    void MacroPanel::rename (int m)
+    {
+        auto* dialog = new juce::AlertWindow ("Name macro " + juce::String (m + 1), "Say what turning it up does. The name is saved with the preset.",
+                                              juce::MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor ("name", processor.state.getMacroName (m), "Name");
+        dialog->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        dialog->enterModalState (true, juce::ModalCallbackFunction::create (
+            [safe = juce::Component::SafePointer<MacroPanel> (this), dialog, m] (int r)
+            {
+                if (r == 1 && safe != nullptr)
+                {
+                    safe->processor.state.setMacroName (m, dialog->getTextEditorContents ("name"));
+                    safe->timerCallback();
+                }
+            }), true);
     }
 
     void MacroPanel::resized()

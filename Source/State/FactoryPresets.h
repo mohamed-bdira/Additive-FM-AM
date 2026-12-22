@@ -9,6 +9,14 @@ namespace cortexia::factory
     struct Setting { int param; float value; };
     struct Mod { ModSource source; int dest; float depth; bool bipolar = false; };
 
+    // One labelled knob. All macros sit at zero in a fresh preset and move the sound away from there.
+    struct Macro
+    {
+        struct Target { int dest; float depth; };
+        const char* name;
+        std::vector<Target> targets;
+    };
+
     // Only what differs from Init. Anything not listed keeps its default.
     struct Preset
     {
@@ -18,6 +26,7 @@ namespace cortexia::factory
         float (*partial) (int k);               // amplitude of partial k (1-based); nullptr = sawtooth
         std::vector<Setting> settings;
         std::vector<Mod> mods;
+        std::vector<Macro> macros;
         MsegShape (*lfo1) () = nullptr;
     };
 

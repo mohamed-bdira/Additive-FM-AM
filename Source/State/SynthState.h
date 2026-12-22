@@ -40,6 +40,10 @@ namespace cortexia
         MsegShape getMseg (int index) const;
         void setMseg (int index, MsegShape shape);
 
+        // What each macro does in this patch. Empty = no name given.
+        juce::String getMacroName (int index) const;
+        void setMacroName (int index, const juce::String& name);
+
         void setPartial (int index, float amp) noexcept;
         void setCurvePoint (int index, float gain) noexcept;
         void resetToDefaults();
@@ -54,5 +58,6 @@ namespace cortexia
         mutable juce::CriticalSection editLock;
         std::array<MsegShape, kNumMsegs> msegs;
         WavetableSource wavetableSource;
+        std::array<juce::String, kNumMacros> macroNames;
     };
 }

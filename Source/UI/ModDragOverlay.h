@@ -41,6 +41,9 @@ namespace cortexia::ui
         void itemDragExit (const SourceDetails&) override { hovering = false; repaint(); }
         void itemDropped (const SourceDetails&) override;
 
+        void setLabel (const juce::String&);
+        std::function<void()> onRename;    // adds "Rename..." to the menu when set
+
         bool acceptsModulation() const noexcept { return params::isModulatable (index); }
         juce::Rectangle<int> getDialBounds() const { return slider.getBounds(); }
 
