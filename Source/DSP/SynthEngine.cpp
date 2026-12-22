@@ -131,7 +131,7 @@ namespace cortexia
             masterSources[static_cast<size_t> (ModSource::Macro1) + static_cast<size_t> (m)] = ctx.param (params::macro_1 + m);
         masterParams = ctx.params;
         ctx.mods.apply (masterSources, masterParams);
-        fx.process (left, right, numSamples, masterParams, ctx.bpm);
+        fx.process (left, right, numSamples, masterParams, ctx.bpm, state.fxOrder.load (std::memory_order_relaxed));
         captureVisuals (left, right, numSamples);
     }
 

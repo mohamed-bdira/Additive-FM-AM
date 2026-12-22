@@ -4,6 +4,7 @@
 #include <atomic>
 #include "DSP/Core/DspConstants.h"
 #include "DSP/Engines/MipmapWavetable.h"
+#include "DSP/FX/FxOrder.h"
 #include "DSP/Modulation/ModulationMatrix.h"
 #include "DSP/Modulation/MsegLfo.h"
 
@@ -25,6 +26,7 @@ namespace cortexia
         // Arpeggiator pattern: level 0..1 (0 = rest) and semitones -12..12 for each step
         std::array<std::atomic<float>, kArpSteps> arpLevels;
         std::array<std::atomic<int>, kArpSteps> arpTransposes;
+        std::atomic<FxOrder> fxOrder;
         ModulationMatrix matrix;
         std::array<MsegTable, kNumMsegs> msegTables;
 
@@ -63,6 +65,7 @@ namespace cortexia
             std::array<float, kSpectralCurveSize> curve;
             std::array<float, kArpSteps> arpLevels;
             std::array<int, kArpSteps> arpTransposes;
+            FxOrder fxOrder;
             std::array<ModSlot, kMaxModSlots> mods;
             std::array<MsegShape, kNumMsegs> msegs;
             std::array<juce::String, kNumMacros> macroNames;

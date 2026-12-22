@@ -82,6 +82,7 @@ struct HistoryTests final : juce::UnitTest
             const std::vector<std::function<void()>> edits {
                 [&] { p.state.setPartial (5, 0.9f); },
                 [&] { p.state.setMorphPartial (7, 0.6f); },
+                [&] { FxOrder o; o.move (Fx::Reverb, 0); p.state.fxOrder.store (o); },
                 [&] { p.state.setArpLevel (3, 0.0f); },
                 [&] { p.state.setArpTranspose (6, -7); },
                 [&] { p.state.setCurvePoint (20, 0.1f); },

@@ -4,13 +4,14 @@
 #include "DSP/Core/RenderContext.h"
 #include "DimensionChorus.h"
 #include "DistortionEffect.h"
+#include "FxOrder.h"
 #include "MasterLimiter.h"
 #include "MultibandOtt.h"
 #include "SpectralDelay.h"
 
 namespace cortexia
 {
-    // Distortion -> OTT -> chorus -> spectral delay -> reverb -> master gain -> limiter.
+    // Distortion, OTT, chorus, spectral delay and reverb in any order -> master gain -> limiter.
     // Switching an effect fades it over 10 ms; an effect that is fully off costs nothing.
     class MasterFxChain
     {
@@ -32,7 +33,7 @@ namespace cortexia
         }
 
         // At most kSubBlockSize samples per call.
-        void process (float* left, float* right, int n, const ParamValues& v, double bpm) noexcept
+        void process (float* left, float* right, int n, const ParamValues& v, double bpm, FxOrder wanted) noexcept
         {
             using namespace params;
             const auto p = [&v] (int i) { return v[static_cast<size_t> (i)]; };
@@ -47,19 +48,62 @@ namespace cortexia
                 right[i] -= dcR;
             }
 
-            run (0, p (dist_enable) >= 0.5f, distortion, left, right, n,
-                 DistortionEffect::Settings { static_cast<int> (p (dist_mode) + 0.5f), p (dist_drive), p (dist_mix) });
-            run (1, p (ott_enable) >= 0.5f, ott, left, right, n,
-                 MultibandOtt::Settings { p (ott_depth), p (ott_time), p (ott_gain) });
-            run (2, p (chorus_enable) >= 0.5f, chorus, left, right, n,
-                 DimensionChorus::Settings { p (chorus_rate), p (chorus_depth), p (chorus_mix) });
+            // A swap would make each effect hear a sudden jump. So the signal between all of them dips to
+            // silence for a moment, the order changes there, and it comes back.
+            if (! primed)
+            {
+                order = wanted;
+                junction = 1.0f;
+            }
+            else if (junction <= 0.0f)
+                order = wanted;
+            const float from = junction, change = static_cast<float> (n) / (0.005f * sampleRate);
+            junction = std::clamp (junction + (order == wanted ? change : -change), 0.0f, 1.0f);
+            const auto dip = [&]
+            {
+                if (from >= 1.0f && junction >= 1.0f)
+                    return;
+                for (int i = 0; i < n; ++i)
+                {
+                    const float g = math::lerp (from, junction, static_cast<float> (i + 1) / static_cast<float> (n));
+                    left[i] *= g;
+                    right[i] *= g;
+                }
+            };
 
-            const float beats = kSyncBeats[static_cast<size_t> (p (delay_sync) + 0.5f)];
-            const float delayMs = beats > 0.0f ? beats * 60000.0f / static_cast<float> (bpm) : p (delay_time);
-            run (3, p (delay_enable) >= 0.5f, delay, left, right, n,
-                 SpectralDelay::Settings { delayMs, p (delay_feedback), p (delay_blur), p (delay_mix) });
-            run (4, p (reverb_enable) >= 0.5f, reverb, left, right, n,
-                 AlgorithmicReverb::Settings { p (reverb_size), p (reverb_decay), p (reverb_damp), p (reverb_mix) });
+            dip();
+            for (int i = 0; i < kNumFx; ++i)
+            {
+                switch (order[i])
+                {
+                    case Fx::Distortion:
+                        run (Fx::Distortion, p (dist_enable) >= 0.5f, distortion, left, right, n,
+                             DistortionEffect::Settings { static_cast<int> (p (dist_mode) + 0.5f), p (dist_drive), p (dist_mix) });
+                        break;
+                    case Fx::Ott:
+                        run (Fx::Ott, p (ott_enable) >= 0.5f, ott, left, right, n,
+                             MultibandOtt::Settings { p (ott_depth), p (ott_time), p (ott_gain) });
+                        break;
+                    case Fx::Chorus:
+                        run (Fx::Chorus, p (chorus_enable) >= 0.5f, chorus, left, right, n,
+                             DimensionChorus::Settings { p (chorus_rate), p (chorus_depth), p (chorus_mix) });
+                        break;
+                    case Fx::Delay:
+                    {
+                        const float beats = kSyncBeats[static_cast<size_t> (p (delay_sync) + 0.5f)];
+                        const float delayMs = beats > 0.0f ? beats * 60000.0f / static_cast<float> (bpm) : p (delay_time);
+                        run (Fx::Delay, p (delay_enable) >= 0.5f, delay, left, right, n,
+                             SpectralDelay::Settings { delayMs, p (delay_feedback), p (delay_blur), p (delay_mix) });
+                        break;
+                    }
+                    case Fx::Reverb:
+                        run (Fx::Reverb, p (reverb_enable) >= 0.5f, reverb, left, right, n,
+                             AlgorithmicReverb::Settings { p (reverb_size), p (reverb_decay), p (reverb_damp), p (reverb_mix) });
+                        break;
+                    case Fx::Count: break;
+                }
+                dip();
+            }
 
             const float target = math::dbToGain (p (master_gain));
             if (! primed)
@@ -73,7 +117,7 @@ namespace cortexia
             }
             gain = target;
 
-            run (5, p (limiter_enable) >= 0.5f, limiter, left, right, n,
+            run (Fx::Count, p (limiter_enable) >= 0.5f, limiter, left, right, n,
                  MasterLimiter::Settings { p (limiter_ceiling), p (limiter_release) });
             primed = true;
         }
@@ -82,9 +126,9 @@ namespace cortexia
 
     private:
         template <typename Effect, typename Settings>
-        void run (size_t slot, bool enabled, Effect& effect, float* left, float* right, int n, const Settings& s) noexcept
+        void run (Fx slot, bool enabled, Effect& effect, float* left, float* right, int n, const Settings& s) noexcept
         {
-            float& b = blend[slot];
+            float& b = blend[static_cast<size_t> (slot)];
             if (! primed)
                 b = enabled ? 1.0f : 0.0f;          // no fade-in on the first block after a reset
             const float target = enabled ? 1.0f : 0.0f;
@@ -114,7 +158,9 @@ namespace cortexia
         }
 
         float sampleRate = 48000.0f, gain = 1.0f, dcL = 0.0f, dcR = 0.0f;
-        std::array<float, 6> blend {};
+        std::array<float, kNumFx + 1> blend {};     // the last one is the limiter
+        FxOrder order;
+        float junction = 1.0f;
         bool primed = false;
         DistortionEffect distortion;
         MultibandOtt ott;
