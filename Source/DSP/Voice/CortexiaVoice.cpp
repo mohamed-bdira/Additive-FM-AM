@@ -5,7 +5,7 @@ namespace cortexia
     namespace
     {
         constexpr float kVoiceGain = 0.5f;         // headroom for chords
-        constexpr float kAdditiveGain = 0.5f;      // a full sawtooth peaks near +-0.8
+        constexpr float kAdditiveGain = 0.5f;      // matches Engine B's peak level
 
         // Spreads n voices evenly over -1..1; a single voice sits in the centre.
         float unisonPosition (int v, int n) noexcept
@@ -27,6 +27,7 @@ namespace cortexia
     void CortexiaVoice::prepare (double sr)
     {
         sampleRate = sr;
+        engineB.prepare (sr);
         reset();
     }
 
@@ -59,6 +60,11 @@ namespace cortexia
             unisonPhase[static_cast<size_t> (u)] = u == 0 ? 0.0f : random.nextFloat();
             banks[static_cast<size_t> (u)].reset (unisonPhase[static_cast<size_t> (u)]);
         }
+
+        engineB.reset (random);
+        for (auto* pair : { &splitA, &splitB })
+            for (auto& s : *pair)
+                s.reset();
 
         active = true;
         firstSubBlock = true;
@@ -170,9 +176,11 @@ namespace cortexia
         else
             bend *= p (params::bend_range);
 
-        const float a = glidePitch + bend + 12.0f * std::round (p (params::engA_octave))
-                      + std::round (p (params::engA_semi)) + 0.01f * p (params::engA_fine);
-        f0A = math::midiToHz (a);
+        const float pitch = glidePitch + bend;
+        f0A = math::midiToHz (pitch + 12.0f * std::round (p (params::engA_octave))
+                              + std::round (p (params::engA_semi)) + 0.01f * p (params::engA_fine));
+        f0B = math::midiToHz (pitch + 12.0f * std::round (p (params::engB_octave))
+                              + std::round (p (params::engB_semi)) + 0.01f * p (params::engB_fine));
     }
 
     void CortexiaVoice::renderEngineA() noexcept
@@ -186,6 +194,8 @@ namespace cortexia
         const float detune = p (params::engA_unison_det) * 0.5f;     // semitones to the outermost copy
         const float width = p (params::engA_unison_wid);
         const float gain = kAdditiveGain / std::sqrt (static_cast<float> (unison));
+
+        const float modGain = 2.0f * gain;                           // a full sine or sawtooth peaks at 1
 
         std::array<float, kSimdPartials> freqs;
 
@@ -208,9 +218,73 @@ namespace cortexia
             {
                 aLeft[i] += tmp[i] * gl;
                 aRight[i] += tmp[i] * gr;
-                bus.engineAAudio[i] += tmp[i] * gain;
+                bus.engineAAudio[i] += tmp[i] * modGain;
             }
         }
+    }
+
+    void CortexiaVoice::renderEngineB (const RenderContext& ctx) noexcept
+    {
+        if (p (params::engB_enable) < 0.5f || ctx.wavetable == nullptr)
+        {
+            bLeft.fill (0.0f);
+            bRight.fill (0.0f);
+            return;
+        }
+
+        WavetableFmEngine::Settings s;
+        s.f0 = f0B;
+        s.position = p (params::engB_wt_pos);
+        s.warpMode = pi (params::engB_warp_mode);
+        s.warpAmount = p (params::engB_warp_amt);
+        s.crossPm = p (params::xmod_a_to_b_pm);
+        s.crossAm = p (params::xmod_a_to_b_am);
+        s.unison = pi (params::engB_unison_v);
+        s.detune = p (params::engB_unison_det) * 0.5f;
+        s.width = p (params::engB_unison_wid);
+        s.quality = pi (params::oversampling);
+        engineB.process (*ctx.wavetable, s, bus, bLeft.data(), bRight.data());
+    }
+
+    // B -> A amplitude modulation, engine levels and the crossover. Result lands in aLeft/aRight.
+    void CortexiaVoice::mixEngines() noexcept
+    {
+        const float levelA = p (params::engA_level), levelB = p (params::engB_level);
+        const float bToA = p (params::xmod_b_to_a_am);
+        if (firstSubBlock)
+        {
+            lastLevelA = levelA;
+            lastLevelB = levelB;
+            lastBtoA = bToA;
+        }
+
+        const bool split = pi (params::mix_mode) == 1;
+        if (split)
+            for (auto* pair : { &splitA, &splitB })
+                for (auto& s : *pair)
+                    s.setFrequency (p (params::split_freq), sampleRate);
+
+        for (size_t i = 0; i < kSubBlockSize; ++i)
+        {
+            const float t = static_cast<float> (i + 1) / kSubBlockSize;
+            const float am = math::lerp (lastBtoA, bToA, t);
+            // engineBAudio peaks at 0.5, so 2x brings the modulator to full scale.
+            const float ga = math::lerp (lastLevelA, levelA, t) * (1.0f - am + am * (0.5f + bus.engineBAudio[i]));
+            const float gb = math::lerp (lastLevelB, levelB, t);
+            float al = aLeft[i] * ga, ar = aRight[i] * ga, bl = bLeft[i] * gb, br = bRight[i] * gb;
+            if (split)
+            {
+                al = splitA[0].processLow (al);
+                ar = splitA[1].processLow (ar);
+                bl = splitB[0].processHigh (bl);
+                br = splitB[1].processHigh (br);
+            }
+            aLeft[i] = al + bl;
+            aRight[i] = ar + br;
+        }
+        lastLevelA = levelA;
+        lastLevelB = levelB;
+        lastBtoA = bToA;
     }
 
     void CortexiaVoice::renderSubBlock (const RenderContext& ctx) noexcept
@@ -223,12 +297,13 @@ namespace cortexia
         bus.clear();
         renderEngineA();
 
-        const float levelA = p (params::engA_level);
+        renderEngineB (ctx);
+        mixEngines();
+
         float nextL, nextR;
         panGains (p (params::voice_pan), nextL, nextR);
         if (firstSubBlock)
         {
-            lastLevelA = levelA;
             panL = nextL;
             panR = nextR;
             firstSubBlock = false;
@@ -237,11 +312,10 @@ namespace cortexia
         for (size_t i = 0; i < kSubBlockSize; ++i)
         {
             const float t = static_cast<float> (i + 1) / kSubBlockSize;
-            const float gain = math::lerp (lastLevelA, levelA, t) * ampGain[i] * velocity * kVoiceGain;
+            const float gain = ampGain[i] * velocity * kVoiceGain;
             outLeft[i] = aLeft[i] * gain * math::lerp (panL, nextL, t);
             outRight[i] = aRight[i] * gain * math::lerp (panR, nextR, t);
         }
-        lastLevelA = levelA;
         panL = nextL;
         panR = nextR;
     }

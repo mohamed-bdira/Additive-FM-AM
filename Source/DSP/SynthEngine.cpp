@@ -4,7 +4,7 @@ namespace cortexia
 {
     static constexpr double kSmoothingSeconds = 0.005;
 
-    SynthEngine::SynthEngine (const params::RawValues& r, const SynthState& s) : raw (r), state (s)
+    SynthEngine::SynthEngine (const params::RawValues& r, SynthState& s) : raw (r), state (s)
     {
         ctx.state = &s;
     }
@@ -31,6 +31,7 @@ namespace cortexia
 
     void SynthEngine::updateParameters() noexcept
     {
+        ctx.wavetable = state.wavetable.acquire();
         for (int i = 0; i < params::kCount; ++i)
             smoothed[static_cast<size_t> (i)].setTargetValue (raw[i]);
         state.matrix.collectActive (ctx.mods);

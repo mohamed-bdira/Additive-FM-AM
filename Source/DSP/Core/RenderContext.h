@@ -24,6 +24,7 @@ namespace cortexia
         ParamValues params {};                  // smoothed, unmodulated, real units
         ModulationMatrix::Active mods;
         const SynthState* state = nullptr;
+        const MipmapWavetable* wavetable = nullptr;
         std::array<ChannelState, 17> channels;  // index = MIDI channel 1..16
         std::array<float, kNumMsegs> freeLfoPhase {};
         bool mpe = false;

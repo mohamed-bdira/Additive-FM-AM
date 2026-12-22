@@ -9,7 +9,7 @@ namespace cortexia
     class SynthEngine
     {
     public:
-        SynthEngine (const params::RawValues& raw, const SynthState& state);
+        SynthEngine (const params::RawValues& raw, SynthState& state);
 
         void prepare (double sampleRate, int maxBlockSize);
         void reset() noexcept;
@@ -24,7 +24,7 @@ namespace cortexia
         void renderChunk (float* left, float* right, int numSamples) noexcept;
 
         const params::RawValues& raw;
-        const SynthState& state;
+        SynthState& state;
         RenderContext ctx;
         VoiceManager voices;
         std::array<juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>, params::kCount> smoothed;

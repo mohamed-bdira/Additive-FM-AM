@@ -61,6 +61,30 @@ namespace testing
         return true;
     }
 
+    // Loudest component that is not within 1.5% of a multiple of f0, relative to the loudest one that
+    // is. Only looks between lo and hi Hz. Uses a Blackman-Harris window (-92 dB sidelobes).
+    inline double inharmonicRatio (const float* x, double f0, double sampleRate, double lo, double hi)
+    {
+        constexpr int order = 14, size = 1 << order;
+        juce::dsp::FFT fft (order);
+        std::vector<float> d (size * 2, 0.0f);
+        for (int i = 0; i < size; ++i)
+        {
+            const double a = juce::MathConstants<double>::twoPi * i / size;
+            d[(size_t) i] = x[i] * (float) (0.35875 - 0.48829 * std::cos (a) + 0.14128 * std::cos (2 * a) - 0.01168 * std::cos (3 * a));
+        }
+        fft.performFrequencyOnlyForwardTransform (d.data(), true);
+        double in = 1.0e-12, outOf = 0.0;
+        for (int b = (int) (lo * size / sampleRate); b < (int) (hi * size / sampleRate); ++b)
+        {
+            const double f = b * sampleRate / size;
+            const double nearest = std::max (1.0, std::round (f / f0)) * f0;
+            (std::abs (f - nearest) < std::max (0.015 * f0, 5.0 * sampleRate / size) ? in : outOf) =
+                std::max (std::abs (f - nearest) < std::max (0.015 * f0, 5.0 * sampleRate / size) ? in : outOf, (double) d[(size_t) b]);
+        }
+        return outOf / in;
+    }
+
     // Amplitude of a sinusoid at exactly freq, from a Hann-windowed single-bin DFT.
     inline std::complex<double> toneAt (const float* x, int n, double freq, double sampleRate)
     {

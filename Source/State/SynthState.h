@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include "DSP/Core/DspConstants.h"
+#include "DSP/Engines/MipmapWavetable.h"
 #include "DSP/Modulation/ModulationMatrix.h"
 #include "DSP/Modulation/MsegLfo.h"
 
@@ -22,6 +23,20 @@ namespace cortexia
         ModulationMatrix matrix;
         std::array<MsegTable, kNumMsegs> msegTables;
 
+        WavetableSlot wavetable;
+
+        // Editable wavetable content. Factory tables are stored by name, anything else by value.
+        struct WavetableSource
+        {
+            juce::String name;
+            std::vector<float> frames;    // consecutive kWavetableSize-sample cycles
+        };
+        void loadFactoryWavetable (int index);
+        juce::Result loadWavetableFile (const juce::File&);
+        void setUserWavetable (const juce::String& name, std::vector<float> frames);
+        juce::String getWavetableName() const;
+        std::vector<float> getWavetableFrames() const;   // copy, for display and analysis
+
         MsegShape getMseg (int index) const;
         void setMseg (int index, MsegShape shape);
 
@@ -38,5 +53,6 @@ namespace cortexia
     private:
         mutable juce::CriticalSection editLock;
         std::array<MsegShape, kNumMsegs> msegs;
+        WavetableSource wavetableSource;
     };
 }

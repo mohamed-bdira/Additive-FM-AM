@@ -4,6 +4,8 @@
 #include "DSP/Core/RenderContext.h"
 #include "DSP/Core/VoiceModBus.h"
 #include "DSP/Engines/SimdAdditiveBank.h"
+#include "DSP/Engines/WavetableFmEngine.h"
+#include "DSP/Filters/LinkwitzRileyCrossover.h"
 #include "DSP/Modulation/AhdsrEnvelope.h"
 #include "DSP/Modulation/ModulationMatrix.h"
 
@@ -52,6 +54,8 @@ namespace cortexia
         void updateModulation (const RenderContext&) noexcept;
         void updatePitch (const RenderContext&) noexcept;
         void renderEngineA() noexcept;
+        void renderEngineB (const RenderContext&) noexcept;
+        void mixEngines() noexcept;
 
         float p (int index) const noexcept { return mod[static_cast<size_t> (index)]; }
         int pi (int index) const noexcept { return static_cast<int> (std::lround (mod[static_cast<size_t> (index)])); }
@@ -63,7 +67,7 @@ namespace cortexia
         float glidePitch = 60.0f, glideStep = 0.0f;
         int glideSubBlocks = 0;
         bool glidePending = false;
-        float f0A = 440.0f;
+        float f0A = 440.0f, f0B = 440.0f;
 
         ParamValues mod {};                       // modulated parameter values for this sub-block
         ModSourceValues sources {};
@@ -73,13 +77,15 @@ namespace cortexia
         std::array<float, kMaxSpectralUnison> unisonPhase {};
         int activeUnisonA = 1;
         std::array<float, kMaxPartials> partialMags {};
+        WavetableFmEngine engineB;
         VoiceModBus bus;
+        std::array<LinkwitzRileyCrossover, 2> splitA, splitB;   // left, right
 
         using SubBlock = std::array<float, kSubBlockSize>;
-        alignas (32) SubBlock aLeft {}, aRight {}, ampGain {};
+        alignas (32) SubBlock aLeft {}, aRight {}, bLeft {}, bRight {}, ampGain {};
         alignas (32) SubBlock outLeft {}, outRight {};
         int outRead = kSubBlockSize;
-        float lastLevelA = 0.0f, panL = 1.0f, panR = 1.0f;
+        float lastLevelA = 0.0f, lastLevelB = 0.0f, lastBtoA = 0.0f, panL = 1.0f, panR = 1.0f;
         bool firstSubBlock = true;
         juce::Random random;
     };
