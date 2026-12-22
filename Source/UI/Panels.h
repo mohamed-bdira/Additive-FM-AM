@@ -154,6 +154,18 @@ namespace cortexia::ui
         std::array<float, 4> shown {};
     };
 
+    // The two plain sources beside the engines
+    class SourcePanel final : public Panel
+    {
+    public:
+        explicit SourcePanel (CortexiaAudioProcessor&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+    private:
+        ParamChoice shape, octave;
+        ParamToggle direct;
+    };
+
     class FilterPanel final : public Panel
     {
     public:

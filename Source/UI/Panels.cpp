@@ -592,6 +592,40 @@ namespace cortexia::ui
         g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
     }
 
+    SourcePanel::SourcePanel (CortexiaAudioProcessor& p)
+        : Panel (p), shape (p, sub_shape), octave (p, sub_octave), direct (p, sub_direct, "Skip filters", colours::filter)
+    {
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &shape, &octave, &direct })
+            addAndMakeVisible (c);
+        direct.setTooltip ("Sends the sub past the filter and the resonator, so it stays solid while they move.");
+        addKnob (sub_level, "Sub", colours::filter);
+        addKnob (noise_level, "Noise", colours::filter);
+        addKnob (noise_color, "Color", colours::filter);
+    }
+
+    void SourcePanel::paint (juce::Graphics& g)
+    {
+        Panel::paint (g);
+        g.setColour (colours::text);
+        g.setFont (font (14.0f, true));
+        g.drawText ("Sub and noise", 12, 8, 120, 24, juce::Justification::centredLeft);
+    }
+
+    void SourcePanel::resized()
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto left = r.removeFromLeft (112);
+        left.removeFromTop (28);
+        shape.setBounds (left.removeFromTop (24));
+        left.removeFromTop (6);
+        octave.setBounds (left.removeFromTop (24));
+        left.removeFromTop (6);
+        direct.setBounds (left.removeFromTop (24));
+        r.removeFromLeft (6);
+        layoutRow (r.withSizeKeepingCentre (r.getWidth(), 86), { knobs[0], knobs[1], knobs[2] });
+    }
+
+    //==============================================================================
     FilterPanel::FilterPanel (CortexiaAudioProcessor& p)
         : Panel (p), power1 (p, flt1_enable, "Filter", colours::filter), power2 (p, flt2_enable, "Color resonator", colours::filter),
           type (p, flt1_type), scale (p, flt2_scale), routing (p, flt_routing), response (p)
@@ -619,22 +653,22 @@ namespace cortexia::ui
     void FilterPanel::resized()
     {
         auto r = getLocalBounds().reduced (12, 8);
-        auto left = r.removeFromLeft (700), right = r.removeFromRight (400);
+        auto left = r.removeFromLeft (572), right = r.removeFromRight (266);
 
         auto head = left.removeFromLeft (110);
         power1.setBounds (head.removeFromTop (24));
         head.removeFromTop (12);
         type.setBounds (head.removeFromTop (24).withTrimmedRight (8));
-        response.setBounds (left.removeFromLeft (250).reduced (0, 2));
+        response.setBounds (left.removeFromLeft (184).reduced (0, 2));
         left.removeFromLeft (8);
         layoutRow (left.withSizeKeepingCentre (left.getWidth(), 92), { knobs[0], knobs[1], knobs[2], knobs[3] });
 
         routing.setBounds (r.withSizeKeepingCentre (96, 24).translated (0, 6));
 
-        auto head2 = right.removeFromLeft (170);
+        auto head2 = right.removeFromLeft (126);
         power2.setBounds (head2.removeFromTop (24));
         head2.removeFromTop (12);
-        scale.setBounds (head2.removeFromTop (24).withTrimmedRight (30));
+        scale.setBounds (head2.removeFromTop (24).withTrimmedRight (8));
         layoutRow (right.withSizeKeepingCentre (right.getWidth(), 92), { knobs[4], knobs[5] });
     }
 

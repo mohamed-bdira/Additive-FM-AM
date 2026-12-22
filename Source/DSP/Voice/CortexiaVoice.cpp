@@ -33,6 +33,7 @@ namespace cortexia
         static constexpr int order[] { 0, 4, 2, 6, 1, 5, 3, 7 };
         spectralSlot = order[voiceIndex % kHopSubBlocks];
         engineB.prepare (sr);
+        noise.seed (0x9e3779b9u * static_cast<std::uint32_t> (voiceIndex + 1));
         reset();
     }
 
@@ -75,6 +76,8 @@ namespace cortexia
 
         filter1.reset();
         resonator.reset();
+        sub.reset();
+        noise.reset();
         partialMags.fill (0.0f);
         spectral.reset (spectralSlot);
         compensated = ctx.compensated;
@@ -346,6 +349,12 @@ namespace cortexia
         now.resonatorQ = p (params::flt2_q);
         now.resonatorMix = p (params::flt2_mix);
         now.bendRatio = math::semitonesToRatio (bendSemitones);
+        now.subLevel = p (params::sub_level);
+        now.subShape = pi (params::sub_shape);
+        now.subHz = math::midiToHz (glidePitch + bendSemitones - 12.0f * std::round (p (params::sub_octave)));
+        now.subDirect = p (params::sub_direct) >= 0.5f ? 1.0f : 0.0f;
+        now.noiseLevel = p (params::noise_level);
+        now.noiseColor = p (params::noise_color);
         now.parallelFilters = pi (params::flt_routing) == 1;
         panGains (p (params::voice_pan), now.panL, now.panR);
 
@@ -394,6 +403,33 @@ namespace cortexia
         }
     }
 
+    // Made here, behind the latency compensation, so they need no delay of their own. The noise goes
+    // through the filters; the sub does too, or waits in subDry to be added after them.
+    void CortexiaVoice::addSubAndNoise (const ControlFrame& c) noexcept
+    {
+        subDry.fill (0.0f);
+        if (compensated && subBlockIndex < kHopSubBlocks)
+            return;                                 // the note is not audible yet
+
+        if (c.subLevel > 0.0f || lastFrame.subLevel > 0.0f)
+        {
+            alignas (32) SubBlock tmp;
+            sub.process (tmp.data(), kSubBlockSize, static_cast<SubOscillator::Shape> (c.subShape), c.subHz, static_cast<float> (sampleRate));
+            for (size_t i = 0; i < kSubBlockSize; ++i)
+            {
+                const float t = static_cast<float> (i + 1) / kSubBlockSize;
+                const float x = tmp[i] * kAdditiveGain * math::lerp (lastFrame.subLevel, c.subLevel, t);
+                const float direct = math::lerp (lastFrame.subDirect, c.subDirect, t);
+                subDry[i] = x * direct;
+                aLeft[i] += x - subDry[i];
+                aRight[i] += x - subDry[i];
+            }
+        }
+        if (c.noiseLevel > 0.0f || lastFrame.noiseLevel > 0.0f)
+            noise.process (aLeft.data(), aRight.data(), kSubBlockSize, c.noiseColor, lastFrame.noiseLevel * kAdditiveGain,
+                           c.noiseLevel * kAdditiveGain, static_cast<float> (sampleRate));
+    }
+
     // Serial: mix -> filter 1 -> resonator. Parallel: both hear the mix and the resonator's mix
     // control crossfades between them.
     void CortexiaVoice::applyFilters (const ControlFrame& c, const RenderContext& ctx) noexcept
@@ -434,14 +470,15 @@ namespace cortexia
 
         const auto& c = exchangeControls();
         mixEngines (c);
+        addSubAndNoise (c);
         applyFilters (c, ctx);
 
         for (size_t i = 0; i < kSubBlockSize; ++i)
         {
             const float t = static_cast<float> (i + 1) / kSubBlockSize;
             const float gain = c.ampGain[i] * kVoiceGain;
-            outLeft[i] = aLeft[i] * gain * math::lerp (lastFrame.panL, c.panL, t);
-            outRight[i] = aRight[i] * gain * math::lerp (lastFrame.panR, c.panR, t);
+            outLeft[i] = (aLeft[i] + subDry[i]) * gain * math::lerp (lastFrame.panL, c.panL, t);
+            outRight[i] = (aRight[i] + subDry[i]) * gain * math::lerp (lastFrame.panR, c.panR, t);
         }
         lastFrame = c;
         ++subBlockIndex;

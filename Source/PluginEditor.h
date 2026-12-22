@@ -41,6 +41,7 @@ private:
     cortexia::ui::EngineAPanel engineA;
     cortexia::ui::HubPanel hub;
     cortexia::ui::EngineBPanel engineB;
+    cortexia::ui::SourcePanel sources;
     cortexia::ui::FilterPanel filters;
     cortexia::ui::MacroPanel macros;
     cortexia::ui::DeckPanel deck;
