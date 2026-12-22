@@ -47,6 +47,8 @@ namespace cortexia::ui
         void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
         juce::Font getPopupMenuFont() override { return font (14.0f); }
         juce::Font getLabelFont (juce::Label& l) override { return l.getFont(); }
+        void drawCallOutBoxBackground (juce::CallOutBox&, juce::Graphics&, const juce::Path&, juce::Image&) override;
+        int getCallOutBoxBorderSize (const juce::CallOutBox&) override { return 12; }
         void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
         void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int thumb, int size, bool, bool) override;
     };

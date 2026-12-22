@@ -32,6 +32,9 @@ namespace cortexia::factory
 
     const std::vector<Preset>& getPresets();
 
+    // The preset's connections and macro names. Expects an empty matrix.
+    void applyModulation (const Preset&, SynthState&);
+
     // Expects parameters and state to be at their defaults already.
     void apply (const Preset&, juce::AudioProcessorValueTreeState&, SynthState&);
 }

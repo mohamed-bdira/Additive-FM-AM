@@ -456,6 +456,20 @@ namespace cortexia::factory
         return presets;
     }
 
+    void applyModulation (const Preset& preset, SynthState& state)
+    {
+        int slot = 0;
+        for (const auto& m : preset.mods)
+            state.matrix.setSlot (slot++, { m.source, m.bipolar, static_cast<std::int16_t> (m.dest), m.depth });
+        for (size_t i = 0; i < preset.macros.size(); ++i)
+        {
+            const auto source = static_cast<ModSource> (static_cast<size_t> (S::Macro1) + i);
+            state.setMacroName (static_cast<int> (i), preset.macros[i].name);
+            for (const auto& t : preset.macros[i].targets)
+                state.matrix.setSlot (slot++, { source, false, static_cast<std::int16_t> (t.dest), t.depth });
+        }
+    }
+
     void apply (const Preset& preset, juce::AudioProcessorValueTreeState& apvts, SynthState& state)
     {
         for (const auto& s : preset.settings)
@@ -470,16 +484,7 @@ namespace cortexia::factory
         if (preset.lfo1 != nullptr)
             state.setMseg (0, preset.lfo1());
 
-        int slot = 0;
-        for (const auto& m : preset.mods)
-            state.matrix.setSlot (slot++, { m.source, m.bipolar, static_cast<std::int16_t> (m.dest), m.depth });
-        for (size_t i = 0; i < preset.macros.size(); ++i)
-        {
-            const auto source = static_cast<ModSource> (static_cast<size_t> (S::Macro1) + i);
-            state.setMacroName (static_cast<int> (i), preset.macros[i].name);
-            for (const auto& t : preset.macros[i].targets)
-                state.matrix.setSlot (slot++, { source, false, static_cast<std::int16_t> (t.dest), t.depth });
-        }
+        applyModulation (preset, state);
         ++state.revision;
     }
 }

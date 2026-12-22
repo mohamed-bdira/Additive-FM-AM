@@ -119,6 +119,55 @@ struct PresetTests final : juce::UnitTest
             folder.deleteRecursively();
         }
 
+        beginTest ("Randomize: locked sections stay, unlocked ones change, the result is playable");
+        {
+            for (int i = 0; i < 40; ++i)
+            {
+                CortexiaAudioProcessor p;
+                juce::Random random (1000 + i);
+                p.presets.loadPreset (1 + i * 2);
+                const int lock = i % (Randomizer::kNumSections + 1);     // the last one locks nothing
+                if (lock < Randomizer::kNumSections)
+                    p.randomizer.locked[(size_t) lock] = true;
+                p.randomizer.amount = i % 3 == 0 ? 0.4f : 1.0f;
+
+                std::array<float, params::kCount> before;
+                for (int k = 0; k < params::kCount; ++k)
+                    before[(size_t) k] = p.apvts.getRawParameterValue (params::def (k).id)->load();
+                const auto content = p.state.capture();
+                p.history.perform ("Randomize", [&] { p.randomizer.apply (p.apvts, p.state, random); });
+                const auto after = p.state.capture();
+
+                int changed = 0;
+                for (int k = 0; k < params::kCount; ++k)
+                {
+                    const float now = p.apvts.getRawParameterValue (params::def (k).id)->load();
+                    const int section = Randomizer::sectionOf (k);
+                    if ((section < 0 && k != params::master_gain) || section == lock)
+                        expectEquals (now, before[(size_t) k], params::def (k).id);
+                    else
+                        changed += juce::exactlyEqual (now, before[(size_t) k]) ? 0 : 1;
+                }
+                expectGreaterThan (changed, 8);
+                if (lock == Randomizer::Additive)   expect (after.partials == content.partials && after.curve == content.curve);
+                if (lock == Randomizer::Wavetable)  expect (after.table == content.table);
+                if (lock == Randomizer::Modulation) expect (after.mods == content.mods && after.macroNames == content.macroNames);
+
+                const int root = 48;
+                const auto out = render (p, 96000, { on (0, root), on (0, root + 7) }, 48000.0, 512);
+                expect (allFinite (out));
+                double loudest = 0.0;
+                for (int s = 0; s + 4800 <= 96000; s += 4800)
+                    loudest = std::max (loudest, (double) out.getRMSLevel (0, s, 4800));
+                const double db = juce::Decibels::gainToDecibels (loudest);
+                expect (db > -45.0 && db < -3.0, "seed " + juce::String (1000 + i) + ": " + juce::String (db, 1) + " dB");
+
+                p.history.undo();
+                for (int k = 0; k < params::kCount; ++k)
+                    expectWithinAbsoluteError (p.apvts.getRawParameterValue (params::def (k).id)->load(), before[(size_t) k], 1.0e-3f * (params::def (k).max - params::def (k).min));
+            }
+        }
+
         beginTest ("Loading a preset leaves nothing behind from the last one");
         {
             CortexiaAudioProcessor a, b;

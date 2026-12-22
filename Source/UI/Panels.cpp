@@ -70,7 +70,7 @@ namespace cortexia::ui
           glide (addKnob (glide_time, "Glide", colours::filter)), bend (addKnob (bend_range, "Bend", colours::filter)),
           pan (addKnob (voice_pan, "Pan", colours::filter)), master (addKnob (master_gain, "Master", colours::filter))
     {
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &undo, &redo, &slotA, &slotB, &copy, &panic, &quality, &polyphony, &mpe })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save, &random, &undo, &redo, &slotA, &slotB, &copy, &panic, &quality, &polyphony, &mpe })
             addAndMakeVisible (c);
         previous.setTitle ("Previous preset");
         next.setTitle ("Next preset");
@@ -80,6 +80,15 @@ namespace cortexia::ui
         name.setTooltip ("Browse presets");
         name.setColour (juce::TextButton::buttonColourId, colours::well);
         save.onClick = [this] { showSaveDialog(); };
+        random.setTooltip ("Make a new sound, keeping the sections you choose");
+        random.onClick = [this]
+        {
+            auto* editor = getTopLevelComponent();
+            for (auto* c = getParentComponent(); c != nullptr; c = c->getParentComponent())
+                if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr)
+                    editor = c;
+            juce::CallOutBox::launchAsynchronously (std::make_unique<RandomizePanel> (processor), editor->getLocalArea (&random, random.getLocalBounds()), editor);
+        };
         undo.onClick = [this] { processor.history.undo(); timerCallback(); };
         redo.onClick = [this] { processor.history.redo(); timerCallback(); };
         for (auto* b : { &slotA, &slotB })
@@ -116,6 +125,53 @@ namespace cortexia::ui
         (a ? slotA : slotB).setToggleState (true, juce::dontSendNotification);
         copy.setButtonText (juce::String (juce::CharPointer_UTF8 (a ? "A \xe2\x86\x92 B" : "B \xe2\x86\x92 A")));
         copy.setTooltip (a ? "Copy this version over B" : "Copy this version over A");
+    }
+
+    RandomizePanel::RandomizePanel (CortexiaAudioProcessor& p) : processor (p)
+    {
+        go.setColour (juce::TextButton::buttonColourId, colours::filter);
+        go.setColour (juce::TextButton::textColourOffId, colours::background);
+        go.onClick = [this]
+        {
+            processor.history.perform ("Randomize", [this] { processor.randomizer.apply (processor.apvts, processor.state, juce::Random::getSystemRandom()); });
+        };
+        addAndMakeVisible (go);
+
+        amount.setSliderStyle (juce::Slider::LinearHorizontal);
+        amount.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        amount.setRange (0.05, 1.0);
+        amount.setValue (processor.randomizer.amount, juce::dontSendNotification);
+        amount.setDoubleClickReturnValue (true, 1.0);
+        amount.setTitle ("How much to change");
+        amount.onValueChange = [this] { processor.randomizer.amount = static_cast<float> (amount.getValue()); repaint(); };
+        addAndMakeVisible (amount);
+
+        for (size_t s = 0; s < Randomizer::kSectionNames.size(); ++s)
+        {
+            auto* b = keep.add (new juce::ToggleButton (Randomizer::kSectionNames[s]));
+            b->getProperties().set ("padlock", true);
+            b->setToggleState (processor.randomizer.locked[s], juce::dontSendNotification);
+            b->onClick = [this, b, s] { processor.randomizer.locked[s] = b->getToggleState(); };
+            addAndMakeVisible (b);
+        }
+        setSize (220, 320);
+    }
+
+    void RandomizePanel::paint (juce::Graphics& g)
+    {
+        g.setFont (font (13.0f));
+        g.setColour (colours::dim);
+        g.drawText ("Change", 12, 48, 60, 18, juce::Justification::centredLeft);
+        g.drawText (juce::String (juce::roundToInt (amount.getValue() * 100.0)) + "%", getWidth() - 62, 48, 50, 18, juce::Justification::centredRight);
+        g.drawText ("Keep as it is", 12, 98, 140, 18, juce::Justification::centredLeft);
+    }
+
+    void RandomizePanel::resized()
+    {
+        go.setBounds (12, 10, getWidth() - 24, 30);
+        amount.setBounds (8, 66, getWidth() - 16, 24);
+        for (int i = 0; i < keep.size(); ++i)
+            keep[i]->setBounds (10, 120 + i * 28, getWidth() - 20, 26);
     }
 
     void ArrowButton::paintButton (juce::Graphics& g, bool over, bool down)
@@ -196,15 +252,16 @@ namespace cortexia::ui
     {
         const int y = 15, h = 26;
         previous.setBounds (190, y, 24, h);
-        name.setBounds (217, y, 174, h);
-        next.setBounds (394, y, 24, h);
-        save.setBounds (424, y, 46, h);
-        undo.setBounds (484, y, 26, h);
-        redo.setBounds (513, y, 26, h);
-        slotA.setBounds (553, y, 24, h);
-        slotB.setBounds (577, y, 24, h);
-        copy.setBounds (604, y, 42, h);
-        panic.setBounds (650, y, 44, h);
+        name.setBounds (217, y, 146, h);
+        next.setBounds (366, y, 24, h);
+        save.setBounds (396, y, 40, h);
+        random.setBounds (439, y, 52, h);
+        undo.setBounds (500, y, 24, h);
+        redo.setBounds (527, y, 24, h);
+        slotA.setBounds (560, y, 24, h);
+        slotB.setBounds (584, y, 24, h);
+        copy.setBounds (611, y, 40, h);
+        panic.setBounds (654, y, 42, h);
         polyphony.setBounds (794, 21, 54, 24);
         quality.setBounds (852, 21, 54, 24);
         mpe.setBounds (914, y, 62, h);

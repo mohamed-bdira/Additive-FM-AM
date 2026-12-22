@@ -143,6 +143,25 @@ namespace cortexia::ui
         const auto icon = area.removeFromLeft (area.getHeight()).withSizeKeepingCentre (13.0f, 13.0f);
         const auto on = b.findColour (juce::ToggleButton::tickColourId);
         g.setColour (b.getToggleState() ? on : over || b.hasKeyboardFocus (true) ? colours::text : colours::dim.withAlpha (0.7f));
+        if (b.getProperties()["padlock"])
+        {
+            // Closed when on; the shackle swings open when off
+            const bool closed = b.getToggleState();
+            const auto body = icon.withTrimmedTop (6.0f).reduced (1.0f, 0.0f);
+            juce::Path shackle;
+            const float x = body.getCentreX() + (closed ? 0.0f : 5.0f), y = body.getY() - 1.5f;
+            shackle.startNewSubPath (x - 3.0f, body.getY() + 0.5f);
+            shackle.lineTo (x - 3.0f, y);
+            shackle.addCentredArc (x, y, 3.0f, 3.5f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi);
+            if (closed)
+                shackle.lineTo (x + 3.0f, body.getY() + 0.5f);
+            g.strokePath (shackle, juce::PathStrokeType (1.6f));
+            closed ? g.fillRoundedRectangle (body, 1.5f) : g.drawRoundedRectangle (body.reduced (0.7f), 1.5f, 1.4f);
+            g.setColour (b.findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (closed ? 1.0f : 0.7f));
+            g.setFont (font (14.0f));
+            g.drawText (b.getButtonText(), area.withTrimmedLeft (4.0f), juce::Justification::centredLeft);
+            return;
+        }
 
         juce::Path p;
         p.addCentredArc (icon.getCentreX(), icon.getCentreY(), 6.0f, 6.0f, 0.0f, 0.65f, juce::MathConstants<float>::twoPi - 0.65f, true);
@@ -176,6 +195,14 @@ namespace cortexia::ui
     {
         label.setBounds (4, 0, box.getWidth() - 20, box.getHeight());
         label.setFont (getComboBoxFont (box));
+    }
+
+    void CortexiaLookAndFeel::drawCallOutBoxBackground (juce::CallOutBox&, juce::Graphics& g, const juce::Path& outline, juce::Image&)
+    {
+        g.setColour (colours::panel);
+        g.fillPath (outline);
+        g.setColour (colours::line);
+        g.strokePath (outline, juce::PathStrokeType (1.5f));
     }
 
     void CortexiaLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
