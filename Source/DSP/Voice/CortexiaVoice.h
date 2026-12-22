@@ -10,7 +10,7 @@
 #include "DSP/Engines/WavetableFmEngine.h"
 #include "DSP/Filters/ColorBassResonator.h"
 #include "DSP/Filters/LinkwitzRileyCrossover.h"
-#include "DSP/Filters/ZdfSvfFilter.h"
+#include "DSP/Filters/VoiceFilter.h"
 #include "DSP/Modulation/AhdsrEnvelope.h"
 #include "DSP/Modulation/ModulationMatrix.h"
 
@@ -67,7 +67,7 @@ namespace cortexia
             float panL = 1.0f, panR = 1.0f;
             int mixMode = 0;
             bool filterOn = true, resonatorOn = false, parallelFilters = false;
-            ZdfSvfFilter::Settings filter;
+            FilterSettings filter;
             float subLevel = 0.0f, subHz = 50.0f, subDirect = 1.0f;    // subDirect: 1 skips the filters
             int subShape = 0;
             float noiseLevel = 0.0f, noiseColor = 0.0f;
@@ -112,7 +112,7 @@ namespace cortexia
         WavetableFmEngine engineB;
         VoiceModBus bus;
         std::array<LinkwitzRileyCrossover, 2> splitA, splitB;   // left, right
-        ZdfSvfFilter filter1;
+        VoiceFilter filter1;
         ColorBassResonator resonator;
         SubOscillator sub;
         NoiseGenerator noise;

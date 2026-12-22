@@ -1,6 +1,7 @@
 #include "PresetManager.h"
 #include "FactoryPresets.h"
 #include "DSP/Core/MathApprox.h"
+#include "DSP/Filters/VoiceFilter.h"
 
 namespace cortexia
 {
@@ -26,7 +27,8 @@ namespace cortexia
             using namespace params;
             const auto on = [&v] (int i) { return v[static_cast<size_t> (i)] >= 0.5f; };
             const auto at = [&v] (int i) { return v[static_cast<size_t> (i)]; };
-            const bool lowpass = on (flt1_enable) && at (flt1_type) < 1.5f;
+            const int filter = on (flt1_enable) ? juce::roundToInt (at (flt1_type)) : -1;
+            const bool lowpass = filter == VoiceFilter::LP12 || filter == VoiceFilter::LP24 || filter == VoiceFilter::Ladder;
             juce::StringArray t;
             if (on (arp_enable))                                                         t.add ("arp");
             if (at (polyphony) < 1.5f)                                                   t.add ("mono");
@@ -44,6 +46,8 @@ namespace cortexia
                 if (mode == 3 || mode == 4)                                              t.add ("metallic");
                 if (mode == 5)                                                           t.add ("sync");
             }
+            if (filter == VoiceFilter::Formant)                                          t.add ("vocal");
+            if (filter == VoiceFilter::Comb || filter == VoiceFilter::CombOdd)           t.add ("comb");
             if (on (engA_enable) && std::abs (at (engA_prism)) > 0.03f)                  t.add ("inharmonic");
             if (on (flt2_enable))                                                        t.add ("chord color");
             if (at (sub_level) > 0.2f)                                                   t.add ("sub");

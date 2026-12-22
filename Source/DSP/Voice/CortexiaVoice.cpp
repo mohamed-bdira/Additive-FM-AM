@@ -33,6 +33,7 @@ namespace cortexia
         static constexpr int order[] { 0, 4, 2, 6, 1, 5, 3, 7 };
         spectralSlot = order[voiceIndex % kHopSubBlocks];
         engineB.prepare (sr);
+        filter1.prepare (sr);
         noise.seed (0x9e3779b9u * static_cast<std::uint32_t> (voiceIndex + 1));
         reset();
     }
@@ -444,7 +445,7 @@ namespace cortexia
         if (c.resonatorOn && c.parallelFilters)
             runResonator();
         if (c.filterOn)
-            filter1.process (aLeft.data(), aRight.data(), kSubBlockSize, c.filter, sampleRate);
+            filter1.process (aLeft.data(), aRight.data(), kSubBlockSize, c.filter);
         if (c.resonatorOn && ! c.parallelFilters)
             runResonator();
 

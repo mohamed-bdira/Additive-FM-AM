@@ -77,6 +77,7 @@ struct RealtimeTests final : juce::UnitTest
                 if (b == 150)    setParam (p, params::arp_enable, 1.0f);
                 if (b == 250)    setParam (p, params::arp_enable, 0.0f);
                 if (b == 200)    setParam (p, params::oversampling, 2.0f);
+                if (b >= 400 && b % 25 == 0) setParam (p, params::flt1_type, (float) (b / 25 % 9));
                 if (b == 300)    setParam (p, params::engA_partials, 16.0f);
                 if (b == 400)    setParam (p, params::engA_partials, 300.0f);
                 if (b == 500)    p.panic();
@@ -191,6 +192,8 @@ struct Benchmark final : juce::UnitTest
 
     void runTest() override
     {
+        CortexiaAudioProcessor names;
+        auto& p1 = names.apvts;
         beginTest ("Share of one core at 48 kHz, 256-sample blocks");
         const auto off = [] (CortexiaAudioProcessor& p) { setParam (p, params::engA_enable, 0.0f); };
         const auto wavetable = [off] (CortexiaAudioProcessor& p)
@@ -204,6 +207,9 @@ struct Benchmark final : juce::UnitTest
         measure ("Additive, 512 partials, 8 voices", 8, [] (auto& p) { setParam (p, params::engA_partials, 512.0f); });
         measure ("Wavetable + 2x PM (with modulator), 8 voices", 8, [wavetable] (auto& p) { wavetable (p); setParam (p, params::engA_partials, 16.0f); });
         measure ("Both filters, no engines, 8 voices", 8, [off] (auto& p) { off (p); setParam (p, params::flt1_enable, 1.0f); setParam (p, params::flt2_enable, 1.0f); });
+        for (int type : { 1, 5, 6, 8 })
+            measure ("Filter only: " + p1.getParameter (params::def (params::flt1_type).id)->getText ((float) type / 8.0f, 20) + ", 8 voices", 8,
+                     [off, type] (auto& p) { off (p); setParam (p, params::flt1_enable, 1.0f); setParam (p, params::flt1_type, (float) type); });
         measure ("Master FX rack, 1 voice", 1, [off] (auto& p)
         {
             off (p);

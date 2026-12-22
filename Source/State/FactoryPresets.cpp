@@ -150,6 +150,11 @@ namespace cortexia::factory
                     { lfo1_rate, 0.18f }, { polyphony, 1 }, { env1_r, 140 }, { eq_enable, 1 }, { eq_low_freq, 170 }, { eq_low_gain, -1 }, { eq_high_freq, 5000 }, { eq_high_gain, -7 } },
                   { { S::Lfo1, flt1_cutoff, 0.35f, true } },
                   { { "Brighten", { { eq_high_gain, 0.45f } } }, { "Detune", { { engA_unison_det, 0.4f }, { engB_unison_det, 0.4f } } }, { "Phase speed", { { lfo1_rate, 0.35f } } }, { "Sub only", { { engA_level, -0.6f }, { engB_level, -0.6f } } } } },
+                { "Tar Ladder", "Bass", nullptr, nullptr,
+                  { { master_gain, -2.3f }, { engA_level, 1 }, { engA_partials, 220 }, { engA_unison_v, 2 }, { engA_unison_det, 0.12f }, { engB_enable, 0 }, { polyphony, 1 }, { glide_time, 45 }, { flt1_type, 5 }, { flt1_cutoff, 260 }, { flt1_res, 0.55f }, { flt1_drive, 8 },
+                    { flt1_keytrack, 0.4f }, { env1_a, 1 }, { env1_s, 0.8f }, { env1_r, 110 }, { env2_a, 1 }, { env2_d, 340 }, { env2_s, 0.1f }, { sub_level, 0.35f }, { reverb_enable, 1 }, { reverb_mix, 0 } },
+                  { { S::Env2, flt1_cutoff, 0.3f }, { S::Velocity, flt1_cutoff, 0.08f } },
+                  { { "Tone", { { flt1_cutoff, 0.35f } } }, { "Squelch", { { flt1_res, 0.35f } } }, { "Pluck", { { env1_s, -0.8f } } }, { "Space", { { reverb_mix, 0.4f } } } } },
 
                 //------------------------------------------------------------------ Lead
                 { "Neon Supersaw", "Lead", nullptr, nullptr,
@@ -229,6 +234,11 @@ namespace cortexia::factory
                     { env2_a, 1 }, { env2_d, 90 }, { lfo1_rate, 4.9f }, { polyphony, 1 }, { glide_time, 55 }, { reverb_enable, 1 }, { reverb_mix, 0.28f } },
                   { { S::Env2, noise_level, 0.35f }, { S::Aftertouch, noise_level, 0.3f }, { S::Lfo1, engA_fine, 0.05f, true }, { S::ModWheel, flt1_cutoff, 0.2f } },
                   { { "Breath", { { noise_level, 0.4f } } }, { "Overblow", { { flt1_cutoff, 0.2f } } }, { "Reed", { { engA_odd_even, 0.5f }, { flt1_drive, 0.6f } } }, { "Space", { { reverb_mix, 0.45f } } } } },
+                { "Vowel Thief", "Lead", nullptr, nullptr,
+                  { { master_gain, 6 }, { engA_level, 1 }, { engA_partials, 160 }, { engA_unison_v, 2 }, { engA_unison_det, 0.1f }, { engB_enable, 0 }, { polyphony, 1 }, { glide_time, 80 }, { flt1_type, 8 }, { flt1_cutoff, 330 }, { flt1_res, 0.55f }, { env1_a, 8 }, { env1_r, 240 },
+                    { env2_a, 160 }, { env2_d, 700 }, { env2_s, 0.35f }, { lfo1_rate, 5.2f }, { chorus_enable, 1 }, { chorus_mix, 0 }, { delay_enable, 1 }, { delay_sync, kEighthD }, { delay_mix, 0.18f }, { reverb_enable, 1 }, { reverb_mix, 0.18f } },
+                  { { S::Env2, flt1_cutoff, 0.4f }, { S::ModWheel, flt1_cutoff, 0.35f }, { S::Lfo1, engA_fine, 0.05f, true } },
+                  { { "Vowel", { { flt1_cutoff, 0.4f } } }, { "Nasal", { { flt1_res, 0.4f } } }, { "Chorus", { { chorus_mix, 0.6f } } }, { "Space", { { reverb_mix, 0.45f } } } } },
 
                 //------------------------------------------------------------------ Pad
                 { "Aurora Cortex", "Pad", "Harmonic Sweep", strings,
@@ -445,6 +455,11 @@ namespace cortexia::factory
                     { env2_a, 0.2f }, { env2_d, 45 }, { delay_enable, 1 }, { delay_sync, kEighthD }, { delay_mix, 0.15f }, { reverb_enable, 1 }, { reverb_mix, 0.2f } },
                   { { S::Env2, noise_level, 0.9f }, { S::Velocity, flt1_cutoff, 0.15f } },
                   { { "Bow", { { noise_level, 0.7f } } }, { "Darken", { { flt1_cutoff, -0.35f } } }, { "Damp", { { env1_d, -0.1f }, { env1_r, -0.2f } } }, { "Echo", { { delay_mix, 0.4f } } } } },
+                { "Struck Wire", "Pluck", nullptr, triangle,
+                  { { master_gain, -0.6f }, { engA_level, 0.12f }, { engA_partials, 24 }, { engB_enable, 0 }, { noise_level, 0 }, { noise_color, 0.3f }, { flt1_type, 6 }, { flt1_cutoff, 261.63f }, { flt1_keytrack, 1 }, { flt1_res, 0.92f },
+                    { env1_a, 1 }, { env1_d, 2200 }, { env1_s, 0 }, { env1_r, 500 }, { env2_a, 1 }, { env2_d, 45 }, { env2_s, 0 }, { reverb_enable, 1 }, { reverb_mix, 0.2f } },
+                  { { S::Env2, noise_level, 0.9f }, { S::Velocity, noise_color, 0.2f } },
+                  { { "Ring", { { flt1_res, -0.6f } } }, { "Body", { { engA_level, 0.6f } } }, { "Drive", { { flt1_drive, 0.8f } } }, { "Space", { { reverb_mix, 0.45f } } } } },
 
                 //------------------------------------------------------------------ Texture
                 { "Prism Rain", "Texture", "Bell", comb,
@@ -512,6 +527,11 @@ namespace cortexia::factory
                     { lfo1_rate, 0.09f }, { lfo2_rate, 0.23f }, { eq_enable, 1 }, { eq_mid2_freq, 1800 }, { eq_mid2_gain, 6 }, { eq_mid2_q, 2 }, { reverb_enable, 1 }, { reverb_decay, 8 }, { reverb_mix, 0.4f } },
                   { { S::Lfo1, flt1_cutoff, 0.25f, true }, { S::Lfo2, noise_level, 0.2f, true }, { S::Lfo1, eq_mid2_freq, 0.15f, true } },
                   { { "Front", { { flt1_cutoff, 0.25f } } }, { "Whistle", { { flt1_res, 0.45f } } }, { "Chord", { { flt2_mix, 0.5f } } }, { "Calm", { { noise_level, -0.35f } } } } },
+                { "Closed Pipes", "Texture", nullptr, soft,
+                  { { master_gain, -5 }, { engA_level, 0.25f }, { engA_partials, 40 }, { engB_enable, 0 }, { noise_level, 0.3f }, { noise_color, 0.1f }, { flt1_type, 7 }, { flt1_cutoff, 261.63f }, { flt1_keytrack, 1 }, { flt1_res, 0.85f },
+                    { env1_a, 380 }, { env1_r, 1400 }, { lfo1_rate, 0.13f }, { chorus_enable, 1 }, { chorus_mix, 0.25f }, { reverb_enable, 1 }, { reverb_mix, 0.4f } },
+                  { { S::Lfo1, noise_level, 0.12f, true }, { S::ModWheel, flt1_res, 0.13f } },
+                  { { "Breath", { { noise_level, 0.45f } } }, { "Loosen", { { flt1_res, -0.6f } } }, { "Reed", { { flt1_drive, 0.7f } } }, { "Space", { { reverb_mix, 0.4f } } } } },
 
                 //-------------------------------------------------------------------------- Arp
                 { "Synapse Runner", "Arp", "Basic Shapes", nullptr,

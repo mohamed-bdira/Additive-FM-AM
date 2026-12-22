@@ -40,7 +40,7 @@ struct PresetTests final : juce::UnitTest
 
         beginTest ("Presets have unique names, valid content and four named macros");
         {
-            expectEquals ((int) all.size(), 100);
+            expectEquals ((int) all.size(), 104);
             juce::StringArray names;
             for (const auto& p : all)
             {

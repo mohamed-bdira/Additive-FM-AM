@@ -678,11 +678,11 @@ namespace cortexia::ui
     FilterCurve::FilterCurve (CortexiaAudioProcessor& p) : processor (p)
     {
         setTitle ("Filter 1 response");
-        timerCallback();
+        refresh();
         startTimerHz (30);
     }
 
-    void FilterCurve::timerCallback()
+    void FilterCurve::refresh()
     {
         const std::array<float, 4> now { value (processor, flt1_type), value (processor, flt1_cutoff), value (processor, flt1_res), value (processor, flt1_enable) };
         if (now != shown)
@@ -697,22 +697,18 @@ namespace cortexia::ui
         g.setColour (colours::well);
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
         const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
-        const int type = juce::roundToInt (shown[0]);
-        const double k = 2.0 - 2.0 * std::min (0.985f, shown[2]);
+        const FilterSettings settings { juce::roundToInt (shown[0]), shown[1], shown[2], 0.0f };
+        const bool comb = settings.type == VoiceFilter::Comb || settings.type == VoiceFilter::CombOdd;
 
-        // Analogue prototype of the SVF: exact at the frequencies that matter for a display
+        // A comb has more peaks than there are pixels at the top, so each point shows the highest one near it.
+        const int looks = comb ? 24 : 1;
         juce::Path p;
         for (float x = 0.0f; x <= w; x += 1.5f)
         {
-            const double hz = 20.0 * std::pow (1000.0, x / w);
-            const std::complex<double> s (0.0, hz / std::max (20.0, static_cast<double> (shown[1])));
-            const auto den = s * s + k * s + 1.0;
-            std::complex<double> r = 1.0 / den;
-            if (type == ZdfSvfFilter::LP24)       r *= 1.0 / (s * s + 1.41421356 * s + 1.0);
-            else if (type == ZdfSvfFilter::BP)    r = s * std::max (k, 0.25) / den;
-            else if (type == ZdfSvfFilter::HP)    r = s * s / den;
-            else if (type == ZdfSvfFilter::Notch) r = (s * s + 1.0) / den;
-            const float db = static_cast<float> (20.0 * std::log10 (std::abs (r) + 1.0e-6));
+            double gain = 0.0;
+            for (int i = 0; i < looks; ++i)
+                gain = std::max (gain, VoiceFilter::magnitude (settings, 20.0 * std::pow (1000.0, static_cast<double> ((x + 1.5f * static_cast<float> (i) / static_cast<float> (looks)) / w))));
+            const float db = static_cast<float> (20.0 * std::log10 (gain + 1.0e-6));
             const float y = juce::jmap (std::clamp (db, -42.0f, 30.0f), -42.0f, 30.0f, h, 2.0f);
             x <= 0.0f ? p.startNewSubPath (x, y) : p.lineTo (x, y);
         }
@@ -724,7 +720,19 @@ namespace cortexia::ui
         g.setColour (c.withMultipliedAlpha (0.14f));
         g.fillPath (fill);
         g.setColour (c);
-        g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+        g.strokePath (p, juce::PathStrokeType (2.0f, comb ? juce::PathStrokeType::beveled : juce::PathStrokeType::curved));
+
+        if (settings.type == VoiceFilter::Formant)
+        {
+            const float now = FormantFilter::vowel (settings.cutoff);
+            g.setFont (font (13.0f, true));
+            for (int v = 0; v < FormantFilter::kVowels; ++v)
+            {
+                const float near = std::max (0.0f, 1.0f - std::abs (now - static_cast<float> (v)));
+                g.setColour (colours::dim.interpolatedWith (colours::filter, near).withMultipliedAlpha (0.6f + 0.4f * near));
+                g.drawText (FormantFilter::kNames[static_cast<size_t> (v)], juce::Rectangle<float> (w * static_cast<float> (v) / FormantFilter::kVowels, 4.0f, w / FormantFilter::kVowels, 14.0f), juce::Justification::centred);
+            }
+        }
     }
 
     SourcePanel::SourcePanel (CortexiaAudioProcessor& p)
@@ -775,6 +783,17 @@ namespace cortexia::ui
         addKnob (flt1_keytrack, "Keytrack", colours::filter);
         addKnob (flt2_q, "Q", colours::filter);
         addKnob (flt2_mix, "Mix", colours::filter);
+        type.setTooltip ("Ladder: low-pass that thickens when driven. Comb: rings like a string. Comb odd: rings hollow, like a pipe. "
+                         "Both play in tune with Pitch at 261.6 Hz and Keytrack at 1. Formant: sings vowels.");
+        typeWatch = std::make_unique<juce::ParameterAttachment> (parameter (p, flt1_type), [this] (float v) { showType (juce::roundToInt (v)); });
+        typeWatch->sendInitialUpdate();
+    }
+
+    // The first knob is named after what it does to the chosen filter.
+    void FilterPanel::showType (int t)
+    {
+        const bool comb = t == VoiceFilter::Comb || t == VoiceFilter::CombOdd;
+        knobs[0]->setLabel (comb ? "Pitch" : t == VoiceFilter::Formant ? "Vowel" : "Cutoff");
     }
 
     void FilterPanel::paint (juce::Graphics& g)
